@@ -64,7 +64,7 @@ export function Movimientos() {
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: 14, fontWeight: 500, minWidth: 64, textAlign: "center", textTransform: "capitalize" }} aria-live="polite">
+          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center", textTransform: "capitalize" }} aria-live="polite">
             {MONTHS[mo - 1]} {y}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -84,7 +84,7 @@ export function Movimientos() {
       <div class="row" style={{ marginTop: 8 }}>
         <label>
           <span class="sr-only">Estado</span>
-          <select class="input" style={{ height: 40 }} value={f.status} onChange={(e) => set({ status: e.currentTarget.value })}>
+          <select class="input" value={f.status} onChange={(e) => set({ status: e.currentTarget.value })}>
             <option value="">Real y previsto</option>
             <option value="real">Solo real</option>
             <option value="previsto">Solo previsto</option>
@@ -92,7 +92,7 @@ export function Movimientos() {
         </label>
         <label>
           <span class="sr-only">Cuenta</span>
-          <select class="input" style={{ height: 40 }} value={f.accountId} onChange={(e) => set({ accountId: e.currentTarget.value })}>
+          <select class="input" value={f.accountId} onChange={(e) => set({ accountId: e.currentTarget.value })}>
             <option value="">Todas las cuentas</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>

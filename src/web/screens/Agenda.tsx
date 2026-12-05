@@ -175,7 +175,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: 14, fontWeight: 500, minWidth: 64, textAlign: "center" }} aria-live="polite">
+          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center" }} aria-live="polite">
             {cur ? `${MONTHS[Number(cur.slice(5)) - 1]} ${cur.slice(0, 4)}` : ""}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -213,7 +213,7 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
   }, []);
   return (
     <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <h2 style={{ color: "var(--ink)", fontSize: 16 }}>{title}</h2>
+      <h2 style={{ color: "var(--ink)", fontSize: "var(--fs-money)" }}>{title}</h2>
       {children}
     </dialog>
   );

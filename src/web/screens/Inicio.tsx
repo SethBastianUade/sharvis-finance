@@ -79,7 +79,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: 14, fontWeight: 500, minWidth: 64, textAlign: "center" }} aria-live="polite">
+          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center" }} aria-live="polite">
             {cur ? `${short(cur)} ${cur.slice(0, 4)}` : ""}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -140,7 +140,7 @@ function Patrimonio({ s }: { s: Summary }) {
   return (
     <section class="card">
       <h2>Tu patrimonio hoy</h2>
-      <strong style={{ fontSize: 24, fontWeight: 600, display: "block" }} class={total < 0 ? "neg" : undefined}>{formatMoney(total)}</strong>
+      <strong style={{ fontSize: 28, fontWeight: 600, display: "block" }} class={total < 0 ? "neg" : undefined}>{formatMoney(total)}</strong>
       <ul class="bars" style={{ marginTop: 8 }}>
         {([["Disponible", k.disponibleCents], ["Invertido", k.invertidoCents], ["Prestado", k.prestadoCents]] as const).map(([name, cents]) => (
           <li key={name}>

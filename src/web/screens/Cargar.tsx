@@ -134,7 +134,7 @@ export function Cargar({ editId }: { editId: number | null }) {
         <button class="icon-btn" aria-label="Cerrar" onClick={() => history.back()}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
-        <h1 style={{ fontSize: 17 }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
+        <h1 style={{ fontSize: 19 }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
         <span style={{ width: 44 }} />
       </div>
 

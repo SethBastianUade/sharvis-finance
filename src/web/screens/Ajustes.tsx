@@ -380,7 +380,7 @@ function InflationRowView({ row, onSave }: { row: InflationState["rows"][number]
         <span class={`badge ${row.kind === "rem" ? "gray" : ""}`}>{row.source === "manual" ? "a mano" : row.kind === "real" ? "IPC" : "esperada (REM)"}</span>
       </span>
       <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
-        <input class="input" style={{ width: 84, height: 36 }} inputMode="decimal" aria-label={`Inflación de ${monthLabel(row.month)} en %`} value={v} onInput={(e) => setV(e.currentTarget.value)} />
+        <input class="input" style={{ width: 96, height: 44 }} inputMode="decimal" aria-label={`Inflación de ${monthLabel(row.month)} en %`} value={v} onInput={(e) => setV(e.currentTarget.value)} />
         %
         {dirty && <button type="button" class="link" onClick={() => onSave(bp)}>Guardar</button>}
         {!dirty && row.source === "manual" && <button type="button" class="link" onClick={() => onSave(null)}>Quitar</button>}
