@@ -7,6 +7,7 @@ import { Movimientos } from "./screens/Movimientos";
 import { Cargar } from "./screens/Cargar";
 import { Ajustes } from "./screens/Ajustes";
 import { Inicio } from "./screens/Inicio";
+import { Agenda } from "./screens/Agenda";
 
 type Me = { id: number; email: string };
 
@@ -29,6 +30,8 @@ function App() {
         <Movimientos />
       ) : path === "/cargar" || edit ? (
         <Cargar key={path} editId={edit ? Number(edit[1]) : null} />
+      ) : path === "/agenda" ? (
+        <Agenda />
       ) : path === "/ajustes" ? (
         <Ajustes />
       ) : (
@@ -79,6 +82,12 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
 const icons = {
   home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
   list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
+  calendar: (
+    <>
+      <rect x="3" y="5" width="18" height="16" rx="2" />
+      <path d="M3 10h18M8 3v4M16 3v4" />
+    </>
+  ),
   gear: (
     <>
       <circle cx="12" cy="12" r="3" />
@@ -103,6 +112,7 @@ function Nav({ path }: { path: string }) {
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
         </span>
       </a>
+      <a href="/agenda" aria-current={cur("/agenda")}><Icon d="calendar" />Agenda</a>
       <a href="/ajustes" aria-current={cur("/ajustes")}><Icon d="gear" />Ajustes</a>
     </nav>
   );

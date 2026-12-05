@@ -1,16 +1,18 @@
 // Inicio: KPIs, the month summary and the 12-month projection. Reads stay few and small: accounts, card
-// corrections, endless series heads, one range of movements and balances as SUM … GROUP BY (≈7 queries).
-import { and, eq, gt, gte, isNull, lte, or, sql, type SQL } from "drizzle-orm";
+// corrections, monthly series rows and skips, one range of movements and balances as SUM … GROUP BY (≈8 queries).
+// The Agenda routes reuse `context`, `rows` and `balancesAt` from here.
+import { and, eq, gt, gte, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addMonth, monthRange, todayAR, type IsoDate } from "../../shared/dates";
 import { rateFor, realChangeBp, type InflationRow } from "../../shared/inflation";
 import { cashDateFor } from "../../shared/movements";
-import { balances, expandSeries, monthlySummary, projection, type EndlessRow, type FlowRow, type SummaryRow } from "../../shared/summary";
+import { balances, expandSeries, monthlySummary, projection, skipKey, type FlowRow, type SeriesRow, type SummaryRow } from "../../shared/summary";
+import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
 import * as schema from "../db/schema";
-import { accounts, cardStatements, concepts, groups, inflation, movements as m, series } from "../db/schema";
+import { accounts, cardStatements, concepts, groups, inflation, movements as m, series, seriesSkips } from "../db/schema";
 import { db, type AppEnv } from "../env";
 import { fail } from "../http";
 
@@ -31,52 +33,68 @@ const rowCols = {
   groupName: groups.name,
   essential: groups.essential,
   appliesNextMonth: concepts.appliesNextMonth,
+  id: m.id,
   seriesId: m.seriesId,
+  seriesIndex: m.seriesIndex,
+  seriesTotal: series.total,
+  seriesKind: series.kind,
+  conceptId: m.conceptId,
+  conceptName: concepts.name,
+  note: m.note,
 };
 
-type Raw = Omit<SummaryRow, "essential" | "appliesNextMonth"> & { essential: boolean | null; appliesNextMonth: boolean | null; seriesId: number | null };
-const clean = (r: Raw): SummaryRow & { seriesId: number | null } => ({ ...r, essential: !!r.essential, appliesNextMonth: !!r.appliesNextMonth });
+type Raw = Omit<AgendaRow, "essential" | "appliesNextMonth"> & { essential: boolean | null; appliesNextMonth: boolean | null };
+const clean = (r: Raw): AgendaRow => ({ ...r, essential: !!r.essential, appliesNextMonth: !!r.appliesNextMonth });
 
-async function rows(d: Db, where: SQL | undefined) {
+export async function rows(d: Db, where: SQL | undefined): Promise<AgendaRow[]> {
   const raw = await d
     .select(rowCols)
     .from(m)
     .leftJoin(concepts, eq(concepts.id, m.conceptId))
     .leftJoin(groups, eq(groups.id, concepts.groupId))
+    .leftJoin(series, eq(series.id, m.seriesId))
     .where(where);
   return raw.map(clean);
 }
 
-/** Everything both endpoints need, loaded once. */
-async function context(d: Db) {
-  const [accs, statements, endless, infl] = await Promise.all([
+/**
+ * Monthly series that can still have virtual occurrences: endless ones, and cut ones with months neither stored
+ * nor skipped (stored + skipped < total).
+ */
+export const expandableSeries = sql`${series.kind} = 'repeticion' AND (${series.total} IS NULL OR ${series.total} >
+  (SELECT count(*) FROM movements x WHERE x.series_id = ${series.id}) + (SELECT count(*) FROM series_skips k WHERE k.series_id = ${series.id}))`;
+
+/** Everything the Inicio and Agenda endpoints need, loaded once. */
+export async function context(d: Db) {
+  const [accs, statements, seriesRows, skips, infl] = await Promise.all([
     d.select().from(accounts),
     d.select().from(cardStatements),
-    // Latest stored row of each series that repeats with no end.
-    d
-      .select(rowCols)
-      .from(m)
-      .innerJoin(series, eq(series.id, m.seriesId))
-      .leftJoin(concepts, eq(concepts.id, m.conceptId))
-      .leftJoin(groups, eq(groups.id, concepts.groupId))
-      .where(and(isNull(series.total), eq(m.seriesIndex, sql`(SELECT max(x.series_index) FROM movements x WHERE x.series_id = ${m.seriesId})`))),
+    rows(d, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries})`),
+    d.select().from(seriesSkips),
     d.select({ month: inflation.month, kind: inflation.kind, pctBp: inflation.pctBp }).from(inflation),
   ]);
   const overrides: Record<number, Overrides> = {};
   for (const s of statements) (overrides[s.accountId] ??= {})[s.month] = { closing: s.closingDate, due: s.dueDate };
   const byId = new Map(accs.map((a) => [a.id, a]));
-  const cashDateOf = (r: EndlessRow, date: IsoDate) => {
+  const cashDateOf = (r: AgendaRow, date: IsoDate) => {
     const a = byId.get(r.accountId);
     return a ? cashDateFor(date, a, 0, overrides[a.id]) : date;
   };
-  const heads = endless.map(clean) as EndlessRow[];
-  return { accs, inflation: infl as InflationRow[], virtual: (until: IsoDate) => expandSeries(heads, until, cashDateOf) };
+  const skipSet = new Set(skips.map((k) => skipKey(k.seriesId, k.seriesIndex)));
+  const stored = seriesRows as (AgendaRow & SeriesRow)[];
+  return {
+    accs,
+    overrides,
+    inflation: infl as InflationRow[],
+    /** Virtual occurrences (never stored, not skipped) with a cash date up to `until`, past ones included. */
+    virtual: (until: IsoDate): AgendaRow[] => expandSeries(stored, skipSet, until, cashDateOf).map((r) => ({ ...r, id: null })),
+  };
 }
 
-type Ctx = Awaited<ReturnType<typeof context>>;
+export type Ctx = Awaited<ReturnType<typeof context>>;
 
 /** Real balances on `asOf` (cash date), summed in SQL. */
-async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
+export async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
   const agg = await d
     .select({ kind: m.kind, accountId: m.accountId, toAccountId: m.toAccountId, currency: m.currency, amountCents: sql<number>`sum(${m.amountCents})` })
     .from(m)
@@ -85,7 +103,7 @@ async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
   return balances(agg as FlowRow[], ctx.accs);
 }
 
-/** Projection from today: rows due after today, overdue "previsto" rows, and endless series from this month on. */
+/** Projection from today: rows due after today plus every pending row whose date passed (assumed to happen now). */
 async function project(d: Db, ctx: Ctx, today: IsoDate, months: number) {
   const first = today.slice(0, 7);
   const until = monthRange(addMonth(first, months - 1)).to;
@@ -93,7 +111,7 @@ async function project(d: Db, ctx: Ctx, today: IsoDate, months: number) {
     balancesAt(d, ctx, today),
     rows(d, and(lte(m.cashDate, until), or(gt(m.cashDate, today), eq(m.status, "previsto")))),
   ]);
-  const future = [...stored, ...ctx.virtual(until).filter((r) => r.cashDate >= `${first}-01`)];
+  const future = [...stored, ...ctx.virtual(until)]; // virtual rows are never real, so all of them count
   return { bal, ...projection(bal.byBucket.disponible, future, ctx.accs, first, months) };
 }
 

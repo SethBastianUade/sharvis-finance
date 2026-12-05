@@ -142,6 +142,19 @@ export const movements = sqliteTable(
   ],
 );
 
+/** Occurrences of a monthly series the user marked as "didn't happen", so they are neither pending nor projected. */
+export const seriesSkips = sqliteTable(
+  "series_skips",
+  {
+    seriesId: integer("series_id")
+      .notNull()
+      .references(() => series.id, { onDelete: "cascade" }),
+    seriesIndex: integer("series_index").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.seriesId, t.seriesIndex] })],
+);
+
 /** Monthly inflation in basis points (2.3% = 230): `real` for past months, `rem` (BCRA expectations) ahead. */
 export const inflation = sqliteTable(
   "inflation",

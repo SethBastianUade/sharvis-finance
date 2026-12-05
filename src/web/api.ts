@@ -71,6 +71,55 @@ export interface Movement {
   source: string;
 }
 
+/** Agenda: a stored row (id) or a virtual occurrence of a monthly series (id null). */
+export interface AgendaRow {
+  id: number | null;
+  kind: Movement["kind"];
+  status: "real" | "previsto";
+  date: string;
+  cashDate: string;
+  accountId: number;
+  toAccountId: number | null;
+  amountCents: number;
+  myShareCents: number | null;
+  currency: Currency;
+  seriesId: number | null;
+  seriesIndex: number | null;
+  seriesTotal: number | null;
+  seriesKind: "cuotas" | "repeticion" | null;
+  conceptId: number | null;
+  conceptName: string | null;
+  note: string | null;
+  virtual?: true;
+}
+export interface Line {
+  key: string;
+  type: "statement" | "movement";
+  cashDate: string;
+  accountId: number;
+  rows: AgendaRow[];
+  effectCents: number;
+  pendingCents: number;
+  pending: boolean;
+  overdue: boolean;
+}
+export interface Due {
+  today: string;
+  until: string;
+  openingCents: number;
+  overdue: Line[];
+  pendienteCents: number;
+  days: { date: string; lines: Line[]; balanceCents: number }[];
+  firstNegative: string | null;
+  endCents: number;
+}
+export interface Weeks {
+  month: string;
+  today: string;
+  openingCents: number;
+  blocks: { from: string; to: string; inCents: number; outCents: number; pendingCents: number; endCents: number; lines: Line[] }[];
+}
+
 export class ApiError extends Error {
   constructor(public status: number, public error: string) {
     super(error);

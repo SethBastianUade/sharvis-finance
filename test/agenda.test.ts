@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { dueItems, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
+import { expandSeries, skipKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
+
+const accounts: AccountRow[] = [
+  { id: 1, kind: "banco", bucket: "disponible", currency: "ARS", paysFromAccountId: null },
+  { id: 2, kind: "broker", bucket: "invertido", currency: "ARS", paysFromAccountId: null },
+  { id: 3, kind: "tarjeta", bucket: null, currency: "ARS", paysFromAccountId: 1 },
+];
+
+let nextId = 1;
+const row = (o: Partial<AgendaRow>): AgendaRow => ({
+  id: nextId++, kind: "gasto", status: "real", date: "2026-12-01", cashDate: "2026-12-01", accountId: 1, toAccountId: null,
+  amountCents: 1000, myShareCents: 1000, currency: "ARS", conceptKind: "gasto", groupId: 1, groupName: "Casa", essential: true,
+  appliesNextMonth: false, seriesId: null, seriesIndex: null, seriesTotal: null, seriesKind: null, conceptId: 1, conceptName: "Luz", note: null, ...o,
+});
+
+describe("expandSeries with confirmations and skips", () => {
+  const s = (o: Partial<AgendaRow>) => row({ seriesId: 7, seriesTotal: null, seriesKind: "repeticion", ...o }) as AgendaRow & SeriesRow;
+  const stored = [s({ seriesIndex: 1, date: "2026-08-31", cashDate: "2026-08-31" }), s({ seriesIndex: 3, date: "2026-10-31", cashDate: "2026-10-31", amountCents: 1500 })];
+
+  it("leaves skipped and stored months out, and takes the latest amount", () => {
+    const out = expandSeries(stored, new Set([skipKey(7, 2)]), "2026-12-31", (_, d) => d);
+    expect(out.map((r) => [r.seriesIndex, r.date, r.amountCents, r.status])).toEqual([
+      [4, "2026-11-30", 1500, "previsto"],
+      [5, "2026-12-31", 1500, "previsto"], // stepped from Aug 31, so no drift after November
+    ]);
+  });
+
+  it("keeps an unconfirmed past month as a pending occurrence", () => {
+    const out = expandSeries(stored, new Set(), "2026-10-31", (_, d) => d);
+    expect(out.map((r) => [r.seriesIndex, r.date])).toEqual([[2, "2026-09-30"]]);
+  });
+
+  it("stops at the total of a series that was cut", () => {
+    const cut = stored.map((r) => ({ ...r, seriesTotal: 4 }));
+    expect(expandSeries(cut, new Set(), "2027-12-31", (_, d) => d).map((r) => r.seriesIndex)).toEqual([2, 4]);
+  });
+});
+
+describe("dueItems", () => {
+  const today = "2026-12-05";
+
+  it("puts overdue pending first, collapses a card statement and flags the first negative day", () => {
+    const rows = [
+      row({ id: null, status: "previsto", virtual: true, seriesId: 7, seriesIndex: 4, cashDate: "2026-11-20" }), // overdue, virtual
+      row({ status: "real", cashDate: "2026-11-20" }), // already in the balance: not listed
+      row({ status: "real", cashDate: today }), // real today: already in the opening balance
+      row({ status: "previsto", cashDate: today, amountCents: 500 }), // pending today: upcoming
+      row({ accountId: 3, date: "2026-10-03", cashDate: "2026-12-08", amountCents: 1000, seriesKind: "cuotas", seriesIndex: 2, seriesTotal: 3 }),
+      row({ accountId: 3, date: "2026-11-15", cashDate: "2026-12-08", amountCents: 2000, status: "previsto" }),
+      row({ cashDate: "2026-12-10", amountCents: 2000 }),
+      row({ kind: "ingreso", conceptKind: "ingreso", myShareCents: null, cashDate: "2027-02-01", amountCents: 9000 }), // after until
+    ];
+    const due = dueItems(rows, accounts, 5000, today, "2026-12-31");
+    expect(due.overdue.map((l) => [l.key, l.pendingCents])).toEqual([["v:7:4", -1000]]);
+    expect(due.pendienteCents).toBe(-1000);
+    expect(due.days.map((d) => [d.date, d.lines.map((l) => l.type), d.balanceCents])).toEqual([
+      [today, ["movement"], 3500],
+      ["2026-12-08", ["statement"], 500],
+      ["2026-12-10", ["movement"], -1500],
+    ]);
+    const statement = due.days[1]!.lines[0]!;
+    expect([statement.rows.length, statement.effectCents, statement.pendingCents, statement.overdue]).toEqual([2, -3000, -2000, false]);
+    expect(due.firstNegative).toBe("2026-12-10");
+    expect(due.endCents).toBe(-1500);
+  });
+
+  it("says when the overdue items alone leave Disponible below zero", () => {
+    const due = dueItems([row({ status: "previsto", cashDate: "2026-11-01", amountCents: 9000 })], accounts, 5000, today, "2026-12-31");
+    expect(due.firstNegative).toBe("vencidos");
+  });
+});
+
+describe("weeklyBlocks", () => {
+  it("cuts the last block at the end of a 28- or 31-day month", () => {
+    expect(weeklyBlocks("2027-02", [], accounts, 0, "2026-12-05").map((b) => [b.from, b.to])).toEqual([
+      ["2027-02-01", "2027-02-07"], ["2027-02-08", "2027-02-14"], ["2027-02-15", "2027-02-21"], ["2027-02-22", "2027-02-28"],
+    ]);
+    expect(weeklyBlocks("2027-01", [], accounts, 0, "2026-12-05").at(-1)).toMatchObject({ from: "2027-01-22", to: "2027-01-31" });
+  });
+
+  it("carries Disponible across blocks and counts overdue pending rows on today's block", () => {
+    const today = "2026-12-10";
+    const rows = [
+      row({ kind: "ingreso", conceptKind: "ingreso", myShareCents: null, cashDate: "2026-12-01", amountCents: 10_000 }),
+      row({ cashDate: "2026-12-03", status: "previsto", amountCents: 1000 }), // overdue: listed in block 1, counted on block 2
+      row({ cashDate: "2026-12-09", amountCents: 2000 }),
+      row({ accountId: 3, cashDate: "2026-12-16", amountCents: 3000 }), // card due → bank
+      row({ kind: "transfer", toAccountId: 2, myShareCents: null, cashDate: "2026-12-22", amountCents: 4000 }),
+      row({ kind: "transfer", accountId: 2, toAccountId: 1, myShareCents: null, cashDate: "2026-12-31", amountCents: 500 }),
+    ];
+    const b = weeklyBlocks("2026-12", rows, accounts, 1000, today, -700);
+    expect(b.map((x) => [x.inCents, x.outCents, x.pendingCents, x.endCents])).toEqual([
+      [10_000, 0, 0, 11_000],
+      [0, 2000, -1700, 7300],
+      [0, 3000, 0, 4300],
+      [500, 4000, 0, 800],
+    ]);
+    expect(b[0]!.lines.map((l) => l.pending)).toEqual([false, true]);
+  });
+
+  it("does not count unconfirmed rows of a past month", () => {
+    const b = weeklyBlocks("2026-10", [row({ cashDate: "2026-10-05", status: "previsto", amountCents: 1000 })], accounts, 2000, "2026-12-10");
+    expect(b.map((x) => x.endCents)).toEqual([2000, 2000, 2000, 2000]);
+    expect(b[0]!.lines[0]!.overdue).toBe(true);
+  });
+});

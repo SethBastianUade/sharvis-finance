@@ -72,12 +72,13 @@ textarea.input { height: 72px; padding: 10px 14px; resize: vertical; }
 .money { text-align: right; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .badge { display: inline-block; margin: 2px 0 0 4px; font-size: 10px; font-weight: 600; padding: 2px 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
 .badge.gray { background: var(--bg); color: var(--muted); }
+.badge.red { background: #fbeaea; color: var(--neg); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .totals > div { background: var(--card); border-radius: 12px; padding: 12px; }
 .totals strong { display: block; font-size: 17px; margin-top: 2px; }
 
 /* Bottom nav with central + */
-.nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid #e4e4df; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: center; padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); }
+.nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--card); border-top: 1px solid #e4e4df; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 8px 0 calc(12px + env(safe-area-inset-bottom)); }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); min-height: 44px; justify-content: center; }
 .nav a[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .nav .plus { width: 52px; height: 52px; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6px 16px rgba(31,79,209,.35); }
@@ -94,3 +95,13 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--seg); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 details > summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; }
+
+/* Agenda */
+.day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.day-head .sub { white-space: nowrap; }
+.overdue { border-left: 3px solid var(--neg); padding-left: 10px; }
+.overdue h2 { color: var(--neg); }
+.week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.week strong { display: block; font-size: 15px; margin-top: 2px; white-space: nowrap; }
+.week > :last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line-soft); padding-top: 6px; }
+.week > :last-child strong { font-size: 17px; }

@@ -8,6 +8,7 @@ import { db, type AppEnv } from "./env";
 import { onError } from "./http";
 import { refreshInflation } from "./inflation";
 import { accounts } from "./routes/accounts";
+import { agenda } from "./routes/agenda";
 import { concepts } from "./routes/concepts";
 import { groups } from "./routes/groups";
 import { inflationRoutes } from "./routes/inflation";
@@ -38,6 +39,7 @@ app.route("/concepts", concepts);
 app.route("/movements", movements);
 app.route("/inflation", inflationRoutes);
 app.route("/", summaryRoutes);
+app.route("/agenda", agenda);
 
 export default {
   fetch: app.fetch,

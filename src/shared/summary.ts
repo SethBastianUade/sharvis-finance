@@ -70,24 +70,47 @@ export function balances(rows: FlowRow[], accounts: AccountRow[]): Balances {
   return { byAccount, byBucket };
 }
 
-/** Last stored row of a series that repeats with no end. */
-export interface EndlessRow extends SummaryRow {
+/** A stored row of a monthly series that can still have virtual occurrences (endless, or cut with gaps left). */
+export interface SeriesRow extends SummaryRow {
   seriesId: number;
+  seriesIndex: number;
+  seriesTotal: number | null;
 }
 
+/** A row the projection treats as pending: `virtual` = an occurrence of a monthly series not stored yet. */
+export type VirtualRow<T extends SeriesRow> = T & { virtual: true };
+
+/** "seriesId:index" of the occurrences the user skipped ("no pasó este mes"). */
+export const skipKey = (seriesId: number, index: number) => `${seriesId}:${index}`;
+
 /**
- * Endless repetitions only store their latest row; this adds one virtual "previsto" row per month after it,
- * while its cash date is on or before `until`. `cashDateOf` handles card accounts (statement due date).
+ * Monthly series store only what was confirmed (or created) as rows; every other month from the first stored one
+ * on is a virtual "previsto" occurrence, unless skipped, until its cash date passes `until` (or the series total).
+ * Dates step from the first stored row (no day drift after a short month); amounts and accounts come from the
+ * latest one, so a corrected amount carries forward. `cashDateOf` handles card accounts (statement due date).
  */
-export function expandSeries(last: EndlessRow[], until: IsoDate, cashDateOf: (row: EndlessRow, date: IsoDate) => IsoDate): SummaryRow[] {
-  const out: SummaryRow[] = [];
-  for (const row of last)
-    for (let k = 1; k < 600; k++) {
-      const date = addMonths(row.date, k);
-      const cashDate = cashDateOf(row, date);
+export function expandSeries<T extends SeriesRow>(
+  stored: T[],
+  skips: Set<string>,
+  until: IsoDate,
+  cashDateOf: (row: T, date: IsoDate) => IsoDate,
+): VirtualRow<T>[] {
+  const bySeries = new Map<number, T[]>();
+  for (const r of stored) bySeries.set(r.seriesId, [...(bySeries.get(r.seriesId) ?? []), r]);
+  const out: VirtualRow<T>[] = [];
+  for (const [sid, rows] of bySeries) {
+    rows.sort((a, b) => a.seriesIndex - b.seriesIndex);
+    const first = rows[0]!, latest = rows.at(-1)!;
+    const have = new Set(rows.map((r) => r.seriesIndex));
+    for (let k = first.seriesIndex; k < first.seriesIndex + 600; k++) {
+      if (latest.seriesTotal !== null && k > latest.seriesTotal) break;
+      const date = addMonths(first.date, k - first.seriesIndex);
+      const cashDate = cashDateOf(latest, date);
       if (cashDate > until) break;
-      out.push({ ...row, date, cashDate, status: "previsto" });
+      if (have.has(k) || skips.has(skipKey(sid, k))) continue;
+      out.push({ ...latest, date, cashDate, status: "previsto", seriesIndex: k, virtual: true });
     }
+  }
   return out;
 }
 

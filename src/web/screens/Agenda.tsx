@@ -1,0 +1,338 @@
+// Agenda: Vencimientos (what is overdue or coming, with the running Disponible) and Semana a semana (Entra / Sale /
+// Queda in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
+import { useEffect, useRef, useState } from "preact/hooks";
+import { addMonth } from "../../shared/dates";
+import { formatMoney, parseMoney } from "../../shared/money";
+import { api, errText, type Account, type AgendaRow, type Due, type Line, type Weeks } from "../api";
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
+const dayLabel = (iso: string, today: string) =>
+  iso === today ? "Hoy" : new Date(`${iso}T12:00:00`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
+const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+
+// Remembered across screens, like the other tabs.
+let state = { tab: "due" as "due" | "weeks", month: null as string | null };
+
+export function Agenda() {
+  const [tab, setTab] = useState(state.tab);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [open, setOpen] = useState<{ line: Line; today: string } | null>(null);
+  const [version, setVersion] = useState(0); // bumped after a confirm or skip to reload the view
+  useEffect(() => void api<Account[]>("/accounts").then(setAccounts, () => {}), []);
+  const choose = (t: typeof tab) => setTab((state.tab = t));
+  const names = new Map(accounts.map((a) => [a.id, a.name]));
+  const onOpen = (line: Line, today: string) => setOpen({ line, today });
+  const done = () => (setOpen(null), setVersion((v) => v + 1));
+
+  return (
+    <main class="screen">
+      <div class="top">
+        <h1>Agenda</h1>
+      </div>
+      <div class="seg" role="group" aria-label="Vista" style={{ marginTop: 12 }}>
+        <button aria-pressed={tab === "due"} onClick={() => choose("due")}>Vencimientos</button>
+        <button aria-pressed={tab === "weeks"} onClick={() => choose("weeks")}>Semanas</button>
+      </div>
+      {tab === "due" ? <Vencimientos key={version} names={names} onOpen={onOpen} /> : <Semanas key={version} names={names} onOpen={onOpen} />}
+      {open && open.line.type === "statement" && <StatementSheet {...open} names={names} onClose={() => setOpen(null)} onDone={done} />}
+      {open && open.line.type === "movement" && <ConfirmSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
+    </main>
+  );
+}
+
+type Names = Map<number, string>;
+type OnOpen = (line: Line, today: string) => void;
+
+function rowTitle(r: AgendaRow, names: Names) {
+  if (r.kind === "transfer") return `${names.get(r.accountId) ?? "?"} → ${names.get(r.toAccountId ?? 0) ?? "?"}`;
+  return r.conceptName ?? (r.kind === "ajuste" ? "Ajuste" : "—");
+}
+
+function Badges({ line }: { line: Line }) {
+  const r = line.rows[0]!;
+  return (
+    <>
+      {line.overdue && <span class="badge red">vencido</span>}
+      {line.type === "statement" ? (
+        line.pending && !line.overdue && <span class="badge gray">pendiente</span>
+      ) : (
+        <>
+          {!line.overdue && r.virtual && <span class="badge gray">estimado</span>}
+          {!line.overdue && !r.virtual && r.status === "previsto" && <span class="badge gray">previsto</span>}
+          {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
+        </>
+      )}
+    </>
+  );
+}
+
+function LineItem({ line, today, names, onOpen }: { line: Line; today: string; names: Names; onOpen: OnOpen }) {
+  const r = line.rows[0]!;
+  const statement = line.type === "statement";
+  const title = statement ? names.get(line.accountId) ?? "Tarjeta" : rowTitle(r, names);
+  const sub = statement
+    ? `Resumen · vence ${shortDate(line.cashDate)} · ${line.rows.length} ${line.rows.length === 1 ? "movimiento" : "movimientos"}`
+    : `${line.overdue ? `Venció ${shortDate(line.cashDate)} · ` : ""}${r.kind === "transfer" ? "Entre cuentas" : names.get(r.accountId) ?? ""}${r.note ? ` · ${r.note}` : ""}`;
+  const v = line.effectCents;
+  const body = (
+    <>
+      <span class="avatar" aria-hidden="true">{title.charAt(0).toUpperCase()}</span>
+      <span class="grow">
+        <span class="title">{title}</span>
+        <span class="sub">{sub}</span>
+      </span>
+      <span class="money">
+        <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
+          {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? r.amountCents : v)}
+        </span>
+        <Badges line={line} />
+      </span>
+    </>
+  );
+  // Statements always open (to see what is inside); single movements only while there is something to confirm.
+  return statement || line.pending ? (
+    <button class="item" onClick={() => onOpen(line, today)} aria-label={`${title}, ${line.pending ? "confirmar u omitir" : "ver detalle"}`}>{body}</button>
+  ) : (
+    <div class="item" style={{ cursor: "default" }}>{body}</div>
+  );
+}
+
+function Lines({ lines, today, names, onOpen }: { lines: Line[]; today: string; names: Names; onOpen: OnOpen }) {
+  return (
+    <ul class="list">
+      {lines.map((l) => <li key={l.key}><LineItem line={l} today={today} names={names} onOpen={onOpen} /></li>)}
+    </ul>
+  );
+}
+
+function Vencimientos({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
+  const [due, setDue] = useState<Due | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => void api<Due>("/agenda/due").then(setDue, (e) => setError(errText(e))), []);
+  if (error) return <p class="error" role="alert">{error}</p>;
+  if (!due) return null;
+  const t = due.today;
+  return (
+    <>
+      <div class="totals">
+        <div><span class="muted">Disponible hoy</span><strong class={due.openingCents < 0 ? "neg" : undefined}>{formatMoney(due.openingCents)}</strong></div>
+        <div><span class="muted">Al {shortDate(due.until)}</span><strong class={due.endCents < 0 ? "neg" : undefined}>{formatMoney(due.endCents)}</strong></div>
+      </div>
+      {due.firstNegative && (
+        <p class="error" role="status" style={{ marginTop: 10 }}>
+          {due.firstNegative === "vencidos" ? "Con lo vencido sin confirmar ya quedás en negativo." : `El ${dayLabel(due.firstNegative, t).toLowerCase()} quedás en negativo.`}
+        </p>
+      )}
+
+      {due.overdue.length > 0 && (
+        <section class="day overdue" aria-labelledby="vencidos">
+          <div class="day-head">
+            <h2 id="vencidos">Vencidos sin confirmar</h2>
+            <span class="neg">{formatMoney(due.pendienteCents)}</span>
+          </div>
+          <p class="muted" style={{ margin: "0 0 6px" }}>No están en tu saldo hasta que los confirmes; se cuentan como si pasaran hoy.</p>
+          <Lines lines={due.overdue} today={t} names={names} onOpen={onOpen} />
+        </section>
+      )}
+
+      {due.days.map((d) => (
+        <section class="day" key={d.date}>
+          <div class="day-head">
+            <h2>{dayLabel(d.date, t)}</h2>
+            <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
+              Queda {formatMoney(d.balanceCents)}
+              {d.date === due.firstNegative && <span class="badge red">negativo</span>}
+            </span>
+          </div>
+          <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+        </section>
+      ))}
+      {due.days.length === 0 && due.overdue.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+    </>
+  );
+}
+
+function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
+  const [month, setMonth] = useState(state.month);
+  const [w, setW] = useState<Weeks | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let live = true; // drop answers for a month already left behind
+    api<Weeks>(`/agenda/weeks${month ? `?month=${month}` : ""}`).then(
+      (r) => live && (setW(r), setError(""), (state.month = r.month)),
+      (e) => live && setError(errText(e)),
+    );
+    return () => void (live = false);
+  }, [month]);
+  const cur = w?.month ?? month;
+  const shift = (n: number) => cur && setMonth(addMonth(cur, n));
+  return (
+    <>
+      <div class="top" style={{ marginTop: 12 }}>
+        <span class="muted">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</span>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
+          </button>
+          <span style={{ fontSize: 14, fontWeight: 500, minWidth: 64, textAlign: "center" }} aria-live="polite">
+            {cur ? `${MONTHS[Number(cur.slice(5)) - 1]} ${cur.slice(0, 4)}` : ""}
+          </span>
+          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </div>
+      </div>
+      {error && <p class="error" role="alert">{error}</p>}
+      {w?.blocks.map((b) => (
+        <section class="card" key={b.from} aria-label={`Del ${shortDate(b.from)} al ${shortDate(b.to)}`}>
+          <h2>{Number(b.from.slice(8))} al {shortDate(b.to)}</h2>
+          <div class="week">
+            <div><span class="sub">Entra</span><strong class="pos">{formatMoney(b.inCents)}</strong></div>
+            <div><span class="sub">Sale</span><strong>{formatMoney(b.outCents)}</strong></div>
+            <div><span class="sub">Queda</span><strong class={b.endCents < 0 ? "neg" : undefined}>{formatMoney(b.endCents)}</strong></div>
+          </div>
+          {b.pendingCents !== 0 && <p class="muted" style={{ margin: "8px 0 0" }}>Incluye vencidos sin confirmar, contados hoy: <span class="neg">{formatMoney(b.pendingCents)}</span></p>}
+          {b.lines.length > 0 && (
+            <details style={{ marginTop: 6 }}>
+              <summary class="sub">Ver movimientos ({b.lines.length})</summary>
+              <Lines lines={b.lines} today={w.today} names={names} onOpen={onOpen} />
+            </details>
+          )}
+        </section>
+      ))}
+    </>
+  );
+}
+
+/** A native modal dialog: focus trap, Escape and backdrop come with it. */
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: preact.ComponentChildren }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+      <h2 style={{ color: "var(--ink)", fontSize: 16 }}>{title}</h2>
+      {children}
+    </dialog>
+  );
+}
+
+function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line: Line; today: string; accounts: Account[]; names: Names; onClose: () => void; onDone: () => void }) {
+  const r = line.rows[0]!;
+  const [amount, setAmount] = useState(centsText(Math.abs(r.amountCents)));
+  const [date, setDate] = useState(r.date);
+  const [accountId, setAccountId] = useState(String(r.accountId));
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const card = accounts.find((a) => a.id === r.accountId)?.kind === "tarjeta";
+  // Same choices as Cargar: transfers and ajustes never on a card; inactive accounts only if already chosen.
+  const choices = accounts.filter((a) => (a.active || a.id === r.accountId) && (a.kind !== "tarjeta" || (r.kind !== "transfer" && r.kind !== "ajuste")));
+  const target = r.id !== null ? { type: "row", id: r.id } : { type: "virtual", seriesId: r.seriesId, seriesIndex: r.seriesIndex };
+
+  async function run(fn: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await fn();
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  }
+  function confirm(e: Event) {
+    e.preventDefault();
+    const cents = parseMoney(amount);
+    if (cents === null || cents === 0) return setError("Revisá el monto");
+    const signed = r.amountCents < 0 ? -cents : cents;
+    const body = {
+      ...target,
+      ...(signed !== r.amountCents && { amountCents: signed }),
+      ...(date !== r.date && { date }),
+      ...(Number(accountId) !== r.accountId && { accountId: Number(accountId) }),
+    };
+    void run(() => api("/agenda/confirm", { method: "POST", body }));
+  }
+  function skip() {
+    if (!window.confirm("¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.")) return;
+    void run(() => api("/agenda/skip", { method: "POST", body: target }));
+  }
+
+  return (
+    <Sheet title={rowTitle(r, names)} onClose={onClose}>
+      <p class="muted" style={{ marginTop: 0 }}>
+        {line.overdue ? `Venció el ${shortDate(r.cashDate)}` : `Vence el ${shortDate(r.cashDate)}`}
+        {r.virtual ? " · estimado de la serie mensual" : ""}
+        {card ? ` · se paga con el resumen` : ""}
+      </p>
+      <form onSubmit={confirm}>
+        <label class="field">
+          <span>Monto real</span>
+          <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+        </label>
+        <label class="field">
+          <span>Fecha</span>
+          <input class="input" type="date" required value={date} max={r.date > today ? undefined : today} onInput={(e) => setDate(e.currentTarget.value)} />
+        </label>
+        <label class="field">
+          <span>Cuenta</span>
+          <select class="input" value={accountId} onChange={(e) => setAccountId(e.currentTarget.value)}>
+            {choices.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        {error && <p class="error" role="alert">{error}</p>}
+        <div class="row" style={{ marginTop: 12 }}>
+          <button type="button" class="btn danger" disabled={busy} onClick={skip}>Omitir</button>
+          <button class="btn" disabled={busy}>Confirmar</button>
+        </div>
+        <button type="button" class="link" style={{ width: "100%", marginTop: 4 }} onClick={onClose}>Cancelar</button>
+      </form>
+    </Sheet>
+  );
+}
+
+function StatementSheet({ line, today, names, onClose, onDone }: { line: Line; today: string; names: Names; onClose: () => void; onDone: () => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const canPay = line.pending && line.cashDate <= today;
+  async function pay() {
+    setBusy(true);
+    setError("");
+    try {
+      await api("/agenda/confirm", { method: "POST", body: { type: "statement", accountId: line.accountId, dueDate: line.cashDate } });
+      onDone();
+    } catch (e) {
+      setError(errText(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet title={`${names.get(line.accountId) ?? "Tarjeta"} · vence ${shortDate(line.cashDate)}`} onClose={onClose}>
+      <ul class="list" style={{ padding: 0, maxHeight: "50vh", overflowY: "auto" }}>
+        {line.rows.map((r, i) => (
+          <li key={r.id ?? `v${i}`} style={{ display: "flex", gap: 8, padding: "8px 0", alignItems: "baseline" }}>
+            <span class="grow">
+              <span class="title">{rowTitle(r, names)}</span>
+              <span class="sub">
+                compra {shortDate(r.date)}
+                {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
+                {r.status !== "real" && <span class="badge gray">{r.virtual ? "estimado" : "previsto"}</span>}
+              </span>
+            </span>
+            <span class="money">{formatMoney(r.kind === "ingreso" ? r.amountCents : -r.amountCents)}</span>
+          </li>
+        ))}
+      </ul>
+      <p style={{ display: "flex", justifyContent: "space-between", fontWeight: 600 }}>
+        <span>Total</span>
+        <span class={line.effectCents < 0 ? "neg" : undefined}>{formatMoney(line.effectCents)}</span>
+      </p>
+      {!canPay && line.pending && <p class="muted">Se marca pagado desde el día del vencimiento.</p>}
+      {error && <p class="error" role="alert">{error}</p>}
+      {canPay && <button class="btn block" disabled={busy} onClick={pay}>Marcar pagado</button>}
+      <button type="button" class="link" style={{ width: "100%", marginTop: 4 }} onClick={onClose}>Cerrar</button>
+    </Sheet>
+  );
+}

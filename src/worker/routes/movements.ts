@@ -6,7 +6,7 @@ import { z } from "zod";
 import { isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { patchRow, planMovement, type Kind } from "../../shared/movements";
 import * as schema from "../db/schema";
-import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series } from "../db/schema";
+import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
 import { db, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
@@ -61,7 +61,7 @@ const scopeOf = (v: string | undefined) => {
 };
 
 /** Checks the accounts and concept a movement points to and returns its account. */
-async function resolveRefs(
+export async function resolveRefs(
   d: Db,
   kind: Kind,
   refs: { accountId: number; toAccountId?: number | null; conceptId?: number | null },
@@ -219,8 +219,9 @@ export const movements = new Hono<AppEnv>()
     const movementId = idParam(c);
     const scope = scopeOf(c.req.query("scope"));
     const d = db(c);
-    const m = await d.select().from(t).where(eq(t.id, movementId)).get();
-    if (!m) throw fail(404, "Movimiento inexistente");
+    const found = await d.select({ m: t, seriesKind: series.kind }).from(t).leftJoin(series, eq(series.id, t.seriesId)).where(eq(t.id, movementId)).get();
+    if (!found) throw fail(404, "Movimiento inexistente");
+    const m = found.m;
     const future = scope === "future" && m.seriesId !== null;
     const del = d
       .delete(t)
@@ -233,6 +234,8 @@ export const movements = new Hono<AppEnv>()
       del,
       // Cutting a series from here on also ends it, so an endless repetition stops being projected.
       ...(future ? [d.update(series).set({ total: m.seriesIndex! - 1 }).where(eq(series.id, sid))] : []),
+      // A monthly occurrence deleted on its own is remembered as skipped, so it doesn't come back as pending.
+      ...(!future && found.seriesKind === "repeticion" ? [d.insert(seriesSkips).values({ seriesId: sid, seriesIndex: m.seriesIndex! }).onConflictDoNothing()] : []),
       d.delete(series).where(and(eq(series.id, sid), sql`NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.seriesId} = ${sid})`)),
     ]);
     return c.json({ deleted: deleted.length });

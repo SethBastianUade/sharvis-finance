@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addMonths } from "../src/shared/dates";
 import { buildInflationRows, monthlyFromAnnualBp, parseBcra, rateFor, realChangeBp } from "../src/shared/inflation";
-import { balances, expandSeries, monthlySummary, projection, type AccountRow, type EndlessRow, type SummaryRow } from "../src/shared/summary";
+import { balances, expandSeries, monthlySummary, projection, type AccountRow, type SeriesRow, type SummaryRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
   { id: 1, kind: "banco", bucket: "disponible", currency: "ARS", paysFromAccountId: null },
@@ -61,8 +61,8 @@ describe("monthlySummary", () => {
 
 describe("expandSeries", () => {
   it("adds one previsto row per month after the last stored one, up to the horizon", () => {
-    const last: EndlessRow = { ...row({ kind: "ingreso", date: "2026-11-30", cashDate: "2026-11-30", conceptKind: "ingreso" }), seriesId: 9 };
-    const out = expandSeries([last], "2027-02-28", (_, d) => d);
+    const last: SeriesRow = { ...row({ kind: "ingreso", date: "2026-11-30", cashDate: "2026-11-30", conceptKind: "ingreso" }), seriesId: 9, seriesIndex: 1, seriesTotal: null };
+    const out = expandSeries([last], new Set(), "2027-02-28", (_, d) => d);
     expect(out.map((r) => [r.date, r.status])).toEqual([
       ["2026-12-30", "previsto"],
       ["2027-01-30", "previsto"],
@@ -71,8 +71,8 @@ describe("expandSeries", () => {
   });
 
   it("cuts on the cash date, which for cards is the next statement's due date", () => {
-    const last: EndlessRow = { ...row({ accountId: 3, date: "2026-11-15", cashDate: "2026-12-08" }), seriesId: 1 };
-    const out = expandSeries([last], "2027-01-31", (_, d) => addMonths(d, 1));
+    const last: SeriesRow = { ...row({ accountId: 3, date: "2026-11-15", cashDate: "2026-12-08" }), seriesId: 1, seriesIndex: 1, seriesTotal: null };
+    const out = expandSeries([last], new Set(), "2027-01-31", (_, d) => addMonths(d, 1));
     expect(out.map((r) => [r.date, r.cashDate])).toEqual([["2026-12-15", "2027-01-15"]]);
   });
 });

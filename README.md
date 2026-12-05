@@ -12,7 +12,7 @@ App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyecci
 | (b) Login + CRUD de movimientos, cuentas y conceptos | ✅ |
 | (c) Import de la planilla histórica | ✅ |
 | (d) Resumen, proyección e inflación | ✅ |
-| (e) Vencimientos y semana a semana | pendiente |
+| (e) Vencimientos y semana a semana | ✅ |
 | (f) Deploy | pendiente |
 
 ## Setup local
@@ -72,6 +72,10 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /projection?months=12` | Disponible proyectado a fin de cada mes (nominal) y el primer mes en negativo |
 | `GET /inflation` · `POST /inflation/refresh` | Inflación guardada, fuente, última consulta y último error; actualizar ahora |
 | `PUT /inflation` | Carga a mano un mes (`pctBp` en puntos básicos) o lo quita (`pctBp: null`) |
+| `GET /agenda/due?until=AAAA-MM-DD` | Vencidos sin confirmar y lo que vence hasta `until` (por defecto, fin del mes que viene), con el Disponible después de cada día |
+| `GET /agenda/weeks?month=YYYY-MM` | El mes en cuatro bloques (1–7, 8–14, 15–21, 22–fin) con Entra / Sale / Queda |
+| `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o un resumen de tarjeta (`{type:"statement", accountId, dueDate}`) |
+| `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
 
 ## Migraciones
 
@@ -128,6 +132,17 @@ Qué hace:
 - **No importa saldos de apertura:** los cargás a mano desde la app.
 - **El concepto del sueldo** (`salary.concept`) queda marcado con "cuenta el mes siguiente" (ver Resumen y proyección).
 
+## Agenda: vencimientos y semana a semana
+
+Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldos y la proyección de Inicio: **en el saldo está solo lo confirmado (`real`)**; lo previsto cuya fecha ya pasó es un *vencido* que todavía no está en el saldo, y se cuenta como si pasara hoy.
+
+- **Vencimientos.** Arriba, los vencidos sin confirmar y su total pendiente. Después, todo lo que vence de hoy a fin del mes que viene, agrupado por día y con el Disponible que queda después de cada uno; se marca el primer día en negativo.
+  - **Confirmar** (tocando el movimiento) lo pasa a real; antes se puede corregir el monto, la fecha y la cuenta. **Omitir** lo marca como que no pasó: deja de estar pendiente y sale de la proyección.
+  - **Una tarjeta es un renglón por resumen** ("Visa · vence 8 ene"). Al tocarlo se ven las compras y cuotas de ese resumen; desde el día del vencimiento, "Marcar pagado" confirma todo lo pendiente que tiene. Las compras reales con tarjeta ya cuentan solas en su vencimiento (es un débito automático): el botón es para las cuotas o cargos que quedaron como previstos.
+- **Semana a semana.** El mes en cuatro bloques (1–7, 8–14, 15–21 y 22 a fin de mes) con lo que entra y sale del Disponible y lo que queda al final de cada bloque, arrastrado del anterior. Los meses pasados arrancan del saldo real; los que vienen, del Disponible proyectado. Lo pendiente de una fecha que ya pasó se lista en su bloque marcado como vencido, pero se suma en el bloque de hoy, igual que en Vencimientos.
+
+**Las repeticiones "todos los meses" no generan filas por adelantado.** Se guarda lo que se creó o confirmó; cada otro mes, desde el primero guardado, es una ocurrencia *virtual* que se calcula al leer (`expandSeries` en [`src/shared/summary.ts`](src/shared/summary.ts)), con la fecha contada desde el primer mes y el monto del último confirmado. Confirmar una ocurrencia inserta su fila real; omitirla la anota en `series_skips`; borrar un solo mes desde Movimientos también lo anota, para que no vuelva a aparecer como pendiente.
+
 ## Deploy
 
 Pendiente (etapa f). En resumen: `wrangler d1 create sharvis-finance`, copiar el `database_id` a `wrangler.jsonc`, `npm run db:migrate:remote`, cargar los secrets y `npm run deploy`.
@@ -152,6 +167,7 @@ Pendiente (etapa f). En resumen: `wrangler d1 create sharvis-finance`, copiar el
   - No se infla ningún monto. Ajustar sueldo y gastos por una inflación esperada mezcla un supuesto con tus datos, y el error se acumula 12 meses.
   - La inflación se muestra solo como referencia ("gastaste 0,9% más que el mes pasado, ajustado por inflación").
   - Todo en pesos: las cuentas en USD quedan afuera de los totales hasta que haga falta un tipo de cambio.
+- **Ocurrencias virtuales en lugar de filas pregeneradas.** En una app Spring lo habitual sería un job que crea las filas de los próximos meses. Acá no: una serie sin fin no tiene "próximos meses" finitos, cada fila pregenerada gasta del cupo de 100.000 filas escritas por día de D1, y cuando cambia el monto (te aumentan el alquiler) habría que buscar y reescribir todas las filas futuras. Con ocurrencias virtuales solo se escribe lo que pasó de verdad; lo que viene se calcula en cada lectura a partir de la última fila confirmada, así que un monto corregido ya se refleja en todos los meses siguientes.
 - **Cron Triggers en lugar de `@Scheduled`.** En Spring, `@Scheduled(cron = …)` corre dentro de la JVM que ya está levantada. Un Worker no está corriendo entre requests: Cloudflare lo despierta a la hora del cron y llama a su handler `scheduled()`, con el mismo límite de CPU que un request (el tiempo esperando la API del BCRA no cuenta). No hay que cuidar que dos instancias no corran el mismo job: hay una sola invocación por disparo.
 - **Preact en lugar de React:** misma API (hooks, JSX) en unos 4 KB, y `preact/compat` permite usar componentes React como el carrusel de Inicio.
 - **Login propio** (sin Cloudflare Access), de un solo usuario contra D1. Es lo que en Spring Security sería un `formLogin` con `JdbcUserDetailsManager`, pero escrito a mano en unas 100 líneas porque en Workers no hay framework de seguridad:

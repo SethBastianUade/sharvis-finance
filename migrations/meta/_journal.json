@@ -22,6 +22,13 @@
       "when": 1796501387663,
       "tag": "0002_stage_d_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796502505423,
+      "tag": "0003_series_skips",
+      "breakpoints": true
     }
   ]
 }
