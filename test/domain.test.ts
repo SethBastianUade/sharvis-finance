@@ -78,7 +78,9 @@ describe("money", () => {
   });
 
   it("formats cents for display", () => {
-    expect(formatMoney(1850050)).toBe("$ 18.500,5");
+    // Two decimals whenever there are cents, so "$ 5.972.536,4" never looks cut off.
+    expect(formatMoney(1850050)).toBe("$ 18.500,50");
+    expect(formatMoney(597253640)).toBe("$ 5.972.536,40");
     expect(formatMoney(-150000, "USD")).toBe("− US$ 1.500");
   });
 

@@ -26,3 +26,6 @@ import/out/
 
 # import config with personal row names
 import/mapping.json
+
+# gstack QA reports (screenshots of local test data)
+.gstack/
