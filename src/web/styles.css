@@ -68,7 +68,12 @@ textarea.input { height: 72px; padding: 10px 14px; resize: vertical; }
 .chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 
 .amount { text-align: center; padding: 14px 0 4px; }
-.amount input { width: 100%; max-width: 260px; border: 0; background: transparent; font-size: 44px; font-weight: 300; letter-spacing: -0.03em; text-align: center; }
+/* "$" and the number sit together as one centred group: a hidden copy of the text sizes the input to what is typed. */
+.amount-row { display: flex; justify-content: center; align-items: baseline; gap: 6px; }
+.amount-fit { display: inline-grid; min-width: 0; max-width: calc(100% - 50px); }
+.amount-fit > * { grid-area: 1 / 1; font-size: 44px; font-weight: 300; letter-spacing: -0.03em; padding: 0 2px; }
+.amount-fit > span { visibility: hidden; white-space: pre; overflow: hidden; }
+.amount input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: left; }
 .amount .cur { font-size: 26px; font-weight: 300; color: var(--muted); }
 
 /* Movement list */

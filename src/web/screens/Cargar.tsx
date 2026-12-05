@@ -147,9 +147,12 @@ export function Cargar({ editId }: { editId: number | null }) {
 
         <div class="amount">
           <label for="importe" class="muted">Importe{account ? ` (${account.currency})` : ""}</label>
-          <div>
+          <div class="amount-row">
             <span class="cur">{account?.currency === "USD" ? "US$" : "$"}</span>
-            <input id="importe" class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} />
+            <span class="amount-fit">
+              <span aria-hidden="true">{amount || "0"}</span>
+              <input id="importe" size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} />
+            </span>
           </div>
           {kind === "ajuste" && (
             <label class="check" style={{ justifyContent: "center" }}>
