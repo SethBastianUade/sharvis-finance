@@ -106,7 +106,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: baseline; padding: 6px 0; }
 .bar { grid-column: 1 / -1; height: 6px; border-radius: 3px; background: var(--seg); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
-details > summary { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--accent); font-weight: 500; }
+details > summary, details > summary.sub { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--accent); font-weight: 500; }
 
 /* Agenda */
 .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
