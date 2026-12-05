@@ -401,11 +401,12 @@ function paintCard(cv: HTMLCanvasElement, card: WarpCard, family: string) {
   const accent = parseColor(card.accent || "#ffffff");
 
   // title and footer
-  const small = sizeForCap(ctx, 300, family, 7.9, "H");
-  ctx.font = fontStr(300, small, family);
-  ctx.fillStyle = rgba(white, 0.9);
+  // Local change: captions were unreadable on a phone (7.9 cap height); 12 keeps them legible at 375px.
+  const small = sizeForCap(ctx, 400, family, 12, "H");
+  ctx.font = fontStr(400, small, family);
+  ctx.fillStyle = rgba(white, 0.92);
   const lines = (card.title || "").split("\n");
-  lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 17, 37 + i * 14));
+  lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 17, 40 + i * 20));
   if (card.footer) {
     ctx.fillStyle = rgba(white, 0.88);
     ctx.fillText(card.footer, 17, 295);
