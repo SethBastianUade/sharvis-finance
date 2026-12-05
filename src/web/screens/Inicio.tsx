@@ -98,7 +98,11 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
   );
 }
 
-/** The 21st.dev warp carousel, adapted: no autoplay, shorter stage, our KPIs on its four mesh palettes. */
+/**
+ * The 21st.dev warp carousel as the screen's hero: no autoplay, our KPIs on its four mesh palettes. The stage is
+ * 176% of the column wide and cropped to it, so the front card is large and the side cards (resting about 181 stage
+ * units out) just peek in from the edges.
+ */
 function Carousel({ items }: { items: Kpi[] }) {
   const cards: WarpCard[] = items.map((k, i) => {
     const look = WARP_CAROUSEL_CARDS[i % WARP_CAROUSEL_CARDS.length]!;
@@ -106,13 +110,13 @@ function Carousel({ items }: { items: Kpi[] }) {
     return { ...look, title: k.title, value, unit, footer: k.footer, detail: "none", labels: undefined };
   });
   return (
-    <div style={{ marginTop: 14, borderRadius: 14, overflow: "hidden" }}>
+    <div class="hero">
       <WarpCarousel
         cards={cards}
         autoplay={false}
         background="#f4f4f1"
-        ariaLabel="Indicadores del mes"
-        style={{ minHeight: 0, height: "auto", aspectRatio: "720 / 480" }}
+        ariaLabel="Indicadores del mes. Deslizá o usá las flechas para ver más."
+        style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: "176%", height: "100%", minHeight: 0, aspectRatio: "auto" }}
       />
     </div>
   );

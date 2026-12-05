@@ -1,6 +1,7 @@
 // @ts-nocheck — vendored third-party component (Warp Carousel by Louis Studios, via 21st.dev), kept close to the original;
-// it predates this repo's noUncheckedIndexedAccess. Local changes: React comes from preact/compat; back faces are drawn
-// readable instead of mirrored (faceYaw).
+// it predates this repo's noUncheckedIndexedAccess. Local changes: React comes from preact/compat; bigger captions
+// with a wrapped footer and a smaller numeral cap (KPIs, not percentages); back faces are drawn readable instead of
+// mirrored (faceYaw); side taps start just past the front card, since Inicio crops the stage to the phone width.
 // Warp Carousel by Louis Studios.
 // 140+ more hand-made React components at https://studios.lou15.com/?ref=21st-code
 
@@ -416,12 +417,25 @@ function paintCard(cv: HTMLCanvasElement, card: WarpCard, family: string) {
   const lines = (card.title || "").split("\n");
   lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 17, 40 + i * 20));
   if (card.footer) {
+    // wrap to at most two lines, bottom-aligned, so long KPI footers never run off the card
     ctx.fillStyle = rgba(white, 0.88);
-    ctx.fillText(card.footer, 17, 295);
+    const words = card.footer.split(" ");
+    const out: string[] = [];
+    let ln = "";
+    for (const wd of words) {
+      const t = ln ? ln + " " + wd : wd;
+      if (ln && ctx.measureText(t).width > CW - 34) (out.push(ln), (ln = wd));
+      else ln = t;
+    }
+    out.push(ln);
+    const keep = out.slice(0, 2);
+    if (out.length > 2) keep[1] = keep[1] + "…";
+    keep.forEach((t, i) => ctx.fillText(t, 17, 295 - (keep.length - 1 - i) * 20));
   }
 
   // numeral
-  const big = sizeForCap(ctx, 300, family, 50);
+  const cap = 34;
+  const big = sizeForCap(ctx, 300, family, cap);
   const unitPx = big * 0.31;
   ctx.font = fontStr(300, big, family);
   const value = card.value || "";
@@ -556,7 +570,7 @@ function paintCard(cv: HTMLCanvasElement, card: WarpCard, family: string) {
   if (card.unit) {
     ctx.font = fontStr(300, unitPx, family);
     ctx.fillStyle = rgba(n1, 1);
-    ctx.fillText(card.unit, x0 + vw + 4, 186 - 50 + unitPx * 0.72);
+    ctx.fillText(card.unit, x0 + vw + 4, 186 - cap + unitPx * 0.72);
   }
   ctx.restore();
 }
@@ -1385,8 +1399,8 @@ export function WarpCarousel({
       L.mode = "rest";
       const r = wrapRef.current!.getBoundingClientRect();
       const u = (e.clientX - r.left - r.width / 2) / Math.min(r.width / 720, r.height / 440);
-      if (u > 168) request(lastIndex.current + 1);
-      else if (u < -168) request(lastIndex.current - 1);
+      if (u > 132) request(lastIndex.current + 1);
+      else if (u < -132) request(lastIndex.current - 1);
       return;
     }
     if (now - L.lastT > 0.08) L.v = 0;

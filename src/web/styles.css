@@ -76,6 +76,9 @@ textarea.input { height: 72px; padding: 10px 14px; resize: vertical; }
 .amount input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: left; }
 .amount .cur { font-size: 26px; font-weight: 300; color: var(--muted); }
 
+/* Inicio hero: the KPI carousel, edge to edge, most of the first phone screen. */
+.hero { position: relative; overflow: hidden; height: clamp(380px, 60svh, 520px); margin: 12px -20px 0; }
+
 /* Movement list */
 .day { margin-top: 16px; }
 .day h2 { font-size: var(--fs-small); text-transform: uppercase; letter-spacing: .03em; margin-bottom: 6px; }
@@ -128,4 +131,6 @@ details > summary, details > summary.sub { cursor: pointer; min-height: var(--ta
   :root { --fs-stat: 22px; }
   .screen { padding-top: 32px; }
   .nav { border: 1px solid #e4e4df; border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
+  /* inside the 520px column the hero keeps the phone proportions instead of growing with the window */
+  .hero { height: clamp(380px, 56vh, 480px); margin: 16px 0 0; border-radius: var(--radius); }
 }
