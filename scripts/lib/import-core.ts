@@ -1,7 +1,7 @@
 // Pure core of the spreadsheet import: reads a grid of cells, returns movements, a review list and card reconciliations.
 // Nothing workbook-specific lives here: sheet names, labels and concepts come from import/mapping.json (gitignored).
 import { purchaseDateIn, statementDates } from "../../src/shared/cards.ts";
-import { toIso, daysInMonth, type IsoDate } from "../../src/shared/dates.ts";
+import { addMonths, toIso, daysInMonth, type IsoDate } from "../../src/shared/dates.ts";
 
 export type CellValue = string | number | null;
 export interface Cell {
@@ -32,7 +32,11 @@ export interface Mapping {
   sheets: { economia: string; cards: string };
   /** `bank` receives the sheet's non-card rows and pays the cards; `others` are created empty. */
   accounts: { bank: string; others?: { name: string; kind: string; bucket: string }[]; cards: CardConfig[] };
-  salary: { header: string; concept: string; group: string; seriesFrom?: string };
+  /**
+   * payDay/monthOffset: when the salary of column month M is paid (e.g. 2 and 1 = the 2nd of M+1). Without payDay it
+   * is dated the last day of M. appliesNextMonth: the summary shows it a month later (default true).
+   */
+  salary: { header: string; concept: string; group: string; seriesFrom?: string; payDay?: number; monthOffset?: number; appliesNextMonth?: boolean };
   /** thirdPartyCard: the card third-party blocks were bought with, when their TOTAL label says otherwise. */
   card: { concept: string; group: string; refundConcept: string; refundGroup: string; thirdPartyTitle: string; thirdPartyCard?: string };
   /** Cells to leave out without review, as "Sheet!A1". */
@@ -416,7 +420,8 @@ function readEconomia(s: Sheet, year: number, m: Mapping, today: IsoDate, otherY
     if (!t) break;
     if (t.month <= prev) y++;
     prev = t.month;
-    const date = toIso(y, t.month, daysInMonth(y, t.month)); // paid at month end; it funds the next month
+    const date = toIso(y, t.month, daysInMonth(y, t.month)); // side columns keep the month-end date
+    const payDate = m.salary.payDay ? addMonths(toIso(y, t.month, 1), m.salary.monthOffset ?? 0, m.salary.payDay) : date;
     const notes = extras.map((x) => text(get(s, r, x.c))).filter(Boolean);
     const amount = num(get(s, r, hc + 1));
     const key = `${y}-${String(t.month).padStart(2, "0")}`;
@@ -433,7 +438,7 @@ function readEconomia(s: Sheet, year: number, m: Mapping, today: IsoDate, otherY
         if (startsSeries) series.push({ key: "salary", kind: "repeticion", total: null });
         concepts.push({ name: m.salary.concept, group: m.salary.group, kind: "ingreso" });
         movements.push({
-          kind: "ingreso", status: status(date), date, cashDate: date, account: m.accounts.bank, concept: m.salary.concept,
+          kind: "ingreso", status: status(payDate), date: payDate, cashDate: payDate, account: m.accounts.bank, concept: m.salary.concept,
           amountCents: cents, myShareCents: null, note: notes.join(" · ") || null, series: startsSeries ? { key: "salary", index: 1 } : undefined,
         });
       }
@@ -497,8 +502,8 @@ export function toSql(res: ImportResult, m: Mapping, owner = ownerSql()): string
   out.push(
     `INSERT OR IGNORE INTO concepts (user_id, name, group_id, kind) VALUES ${res.concepts.map((c) => `(${u}, ${q(c.name)}, ${groupId(c.group)}, ${q(c.kind)})`).join(", ")};`,
   );
-  // Salary paid at month end funds the next month: the monthly summary shows it there.
-  out.push(`UPDATE concepts SET applies_next_month = 1 WHERE user_id = ${u} AND name = ${q(m.salary.concept)};`);
+  // Salary paid at month end funds the next month: the summary shows it there. Paid early next month, its date already does.
+  out.push(`UPDATE concepts SET applies_next_month = ${m.salary.appliesNextMonth === false ? 0 : 1} WHERE user_id = ${u} AND name = ${q(m.salary.concept)};`);
   const plain = [{ name: m.accounts.bank, kind: "banco", bucket: "disponible" }, ...(m.accounts.others ?? [])];
   out.push(`INSERT OR IGNORE INTO accounts (user_id, name, kind, bucket, currency) VALUES ${plain.map((a) => `(${u}, ${q(a.name)}, ${q(a.kind)}, ${q(a.bucket)}, 'ARS')`).join(", ")};`);
   for (const c of m.accounts.cards)

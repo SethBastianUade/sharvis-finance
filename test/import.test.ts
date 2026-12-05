@@ -65,6 +65,15 @@ describe("monthly sheet", () => {
     expect(res.review.some((r) => r.cell === "B7" && r.reason.includes("2027"))).toBe(true);
   });
 
+  it("dates salaries on the configured pay day of the following month; side columns keep month end", () => {
+    const paid = buildImport([sheet("Plan 2026", cells), sheet("Plan 2027", {})], { ...mapping, salary: { ...mapping.salary, payDay: 2, monthOffset: 1 } }, "2026-12-05");
+    const sal = paid.movements.filter((m) => m.concept === "Sueldo");
+    expect(sal.map((m) => [m.date, m.cashDate, m.status])).toEqual([
+      ["2026-12-02", "2026-12-02", "real"],
+      ["2027-01-02", "2027-01-02", "previsto"],
+    ]);
+  });
+
   it("applies row rules: expenses, refunds as income, review, skip, unmapped and unnamed rows", () => {
     const rent = res.movements.find((m) => m.concept === "Alquiler")!;
     expect(rent).toMatchObject({ kind: "gasto", date: "2026-01-01", amountCents: 50000, myShareCents: 50000, account: "Banco" });
@@ -142,6 +151,8 @@ describe("card sheets", () => {
     const sql = toSql({ ...res, movements: [...res.movements, { ...res.movements[0]!, note: "O'Brien", series: undefined }] }, mapping);
     expect(sql.indexOf("DELETE FROM movements WHERE source = 'import'")).toBeLessThan(sql.indexOf("INSERT"));
     expect(sql).toContain("'O''Brien'");
+    expect(sql).toContain("UPDATE concepts SET applies_next_month = 1 WHERE user_id = (SELECT min(id) FROM users) AND name = 'Sueldo';");
+    expect(toSql(res, { ...mapping, salary: { ...mapping.salary, appliesNextMonth: false } })).toContain("SET applies_next_month = 0");
     expect(sql).toMatch(/INSERT INTO series \(user_id, kind, total\) VALUES \(\(SELECT min\(id\) FROM users\), 'cuotas', 3\);\nINSERT INTO movements [^;]*\(SELECT max\(id\) FROM series WHERE user_id = \(SELECT min\(id\) FROM users\)\), 1,/);
   });
 });

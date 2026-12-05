@@ -26,7 +26,10 @@
     "header": "SUELDOS",
     "concept": "Sueldo",
     "group": "Ingresos",
-    "seriesFrom": "2030-01"
+    "seriesFrom": "2030-01",
+    "payDay": 5,
+    "monthOffset": 1,
+    "appliesNextMonth": false
   },
   "card": {
     "concept": "Compras con tarjeta",
