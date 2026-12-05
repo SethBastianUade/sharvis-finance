@@ -1,0 +1,24 @@
+{
+  "sheets": { "economia": "^Presupuesto (\\d{4})$", "cards": "^Tarjeta (\\d{4})$" },
+  "accounts": {
+    "bank": "Banco",
+    "cards": [{ "totalLabel": "TOTAL VISA", "name": "Visa", "closingDay": 28, "dueDay": 10 }]
+  },
+  "salary": { "header": "SUELDOS", "concept": "Sueldo", "group": "Ingresos", "seriesFrom": "2030-01" },
+  "card": {
+    "concept": "Compras con tarjeta",
+    "group": "Tarjetas",
+    "refundConcept": "Reintegros tarjeta",
+    "refundGroup": "Reintegros",
+    "thirdPartyTitle": "Terceros"
+  },
+  "groups": { "Gastos fijos": { "essential": true } },
+  "rows": {
+    "Alquiler": { "kind": "gasto", "concept": "Alquiler", "group": "Gastos fijos" },
+    "Gimnasio": { "kind": "gasto", "concept": "Gimnasio", "group": "Otros gastos" },
+    "Devolución de terceros": { "kind": "reintegro", "concept": "Reintegros", "group": "Reintegros" },
+    "Ahorro": { "kind": "review", "reason": "¿Entre cuentas?" },
+    "Tarjetas": { "kind": "skip" },
+    "Total": { "kind": "skip" }
+  }
+}

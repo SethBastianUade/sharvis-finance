@@ -10,7 +10,7 @@ App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyecci
 |---|---|
 | (a) Scaffolding, esquema y migraciones | ✅ |
 | (b) Login + CRUD de movimientos, cuentas y conceptos | ✅ |
-| (c) Import de la planilla histórica | pendiente |
+| (c) Import de la planilla histórica | ✅ |
 | (d) Resumen y proyecciones | pendiente |
 | (e) Vencimientos y semana a semana | pendiente |
 | (f) Deploy | pendiente |
@@ -81,7 +81,24 @@ Wrangler registra qué migraciones ya se aplicaron en la tabla `d1_migrations`, 
 
 ## Import de la planilla
 
-Pendiente (etapa c). La planilla (`*.xlsx`) y el SQL que genere el script están en `.gitignore`: el repo es público y esos archivos tienen datos personales.
+Un script local lee la planilla con SheetJS y genera un `.sql` que después se aplica con Wrangler. La planilla, el mapeo y el SQL generado están en `.gitignore`: el repo es público y esos archivos tienen datos personales.
+
+```bash
+# 1. Dejá la planilla (.xlsx) en la raíz del proyecto
+cp import/mapping.example.json import/mapping.json   # y completalo con tus hojas, filas y tarjetas
+npm run import                                       # o: npm run import -- otra-planilla.xlsx
+# 2. Revisá import/out/review.md (filas no importadas y conciliación de cada resumen)
+node node_modules/wrangler/bin/wrangler.js d1 execute DB --local --file import/out/import.sql
+# 3. Cuando se vea bien en la app local, lo mismo con --remote (etapa f)
+```
+
+Qué hace:
+
+- **Hojas mensuales** (patrón `sheets.economia`): un movimiento por fila y por mes en la cuenta `accounts.bank`, el día 1 del mes. Cada fila de la planilla se resuelve con `rows` en el mapeo: `gasto`, `ingreso`, `reintegro` (los negativos que son plata que vuelve), `skip` (totales y fórmulas) o `review` (va a la lista "a revisar" sin importarse). Una fila que no está en el mapeo también va a revisar. El sueldo de cada mes entra el último día del mes; a partir de `salary.seriesFrom` se guarda como repetición mensual sin fin.
+- **Hojas de tarjeta** (patrón `sheets.cards`): cada bloque es un resumen. Su mes sale de los títulos (los años escritos a mano se usan solo como ancla), la tarjeta de la etiqueta del TOTAL, y los bloques cuyo título incluye `card.thirdPartyTitle` son compras de terceros: salen por el total pero "mi parte" es 0. Las cuotas de una misma compra se agrupan en una serie y cada una se paga en el vencimiento de su resumen (`cashDateFor` con los días de cierre y vencimiento del mapeo). Las fechas de compra de la planilla no son confiables, así que la compra queda el día 1 del mes de su primer resumen.
+- **Un resumen repetido** en dos hojas se toma de la hoja del año en que se paga, que es la que suman las hojas mensuales.
+- **Idempotente:** el SQL empieza borrando todo lo que tenga `source='import'` (y las series que quedan vacías), así que se puede regenerar y aplicar las veces que haga falta. Cuentas, grupos y conceptos se crean con `INSERT OR IGNORE` por nombre, así que reusa los que ya existan.
+- **No importa saldos de apertura:** los cargás a mano desde la app.
 
 ## Deploy
 
@@ -92,6 +109,7 @@ Pendiente (etapa f). En resumen: `wrangler d1 create sharvis-finance`, copiar el
 - **Montos en centavos (enteros)** y fechas ISO 8601 como texto. Cada movimiento tiene `date` (cuándo pasó) y `cash_date` (cuándo se mueve la plata: en tarjeta es el vencimiento del resumen).
 - **Restricciones en la base, no solo en el código.** Las reglas del dominio son `CHECK` de SQLite (una tarjeta tiene cierre y vencimiento, una transferencia va a otra cuenta, "mi parte" no supera el total). A diferencia de JPA/Hibernate, acá no hay validación del ORM al persistir: Drizzle es un query builder tipado, así que la base es la última barrera. Ojo: en SQLite un `CHECK` que da `NULL` cuenta como válido, por eso las columnas opcionales llevan `IS NOT NULL` explícito.
 - **Sin transacciones interactivas.** D1 no tiene `@Transactional`; la unidad atómica es `db.batch()`. Una compra en cuotas se inserta en un solo batch.
+- **El import genera SQL en lugar de llamar a la API.** Son unas 600 filas: por la API serían cientos de requests (cada uno con su sesión, su validación y su propio límite de 10 ms de CPU) y no habría forma de volver atrás si se corta a la mitad. Un `.sql` se aplica de una vez con `wrangler d1 execute`, entra holgado en el límite de 100.000 filas escritas por día, se puede leer y diffear antes de aplicarlo y es reproducible: la misma planilla y el mismo mapeo dan el mismo archivo. Es lo que en Spring sería un script de Flyway con datos en vez de un `CommandLineRunner` que llama a los services.
 - **Preact en lugar de React:** misma API (hooks, JSX) en unos 4 KB, y `preact/compat` permite usar componentes React como el carrusel de Inicio.
 - **Login propio** (sin Cloudflare Access), de un solo usuario contra D1. Es lo que en Spring Security sería un `formLogin` con `JdbcUserDetailsManager`, pero escrito a mano en unas 100 líneas porque en Workers no hay framework de seguridad:
   - **Contraseña con PBKDF2-SHA256 a 50.000 iteraciones**, sal por usuario y pepper. Es menos de lo que se recomienda hoy (600k), pero el plan gratuito da 10 ms de CPU por request y 50k ya ronda los 7 ms. El pepper y una contraseña larga compensan. bcrypt/argon2 no están en WebCrypto.

@@ -23,3 +23,6 @@ import/out/
 # local tooling config (absolute paths)
 .claude/
 !.dev.vars.example
+
+# import config with personal row names
+import/mapping.json

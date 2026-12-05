@@ -1,6 +1,6 @@
 // Turns one "Nuevo movimiento" form into the rows to store: card installments, repetitions and cash dates.
-import { addMonths, cardDueDate, type IsoDate } from "./dates";
-import { shareCents, splitCents } from "./money";
+import { addMonths, cardDueDate, type IsoDate } from "./dates.ts";
+import { shareCents, splitCents } from "./money.ts";
 
 export type Kind = "gasto" | "ingreso" | "transfer" | "ajuste";
 export type Status = "real" | "previsto";
