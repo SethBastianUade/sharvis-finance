@@ -8,6 +8,13 @@
       "when": 1796497942945,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796500325846,
+      "tag": "0001_card_closing_rule",
+      "breakpoints": true
     }
   ]
 }

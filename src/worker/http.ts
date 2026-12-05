@@ -18,10 +18,11 @@ export function idParam(c: Context): number {
 }
 
 const CHECK_MESSAGES: Record<string, string> = {
-  accounts_card_shape: "Una tarjeta necesita día de cierre, día de vencimiento y cuenta de pago, y no lleva bolsillo; las demás cuentas llevan bolsillo y nada de eso",
+  accounts_card_shape: "Una tarjeta necesita día de cierre, días hasta el vencimiento y cuenta de pago, y no lleva bolsillo; las demás cuentas llevan bolsillo y nada de eso",
   movements_kind_shape: "La combinación de tipo, cuenta destino y concepto no es válida",
   movements_amount_sign: "El monto debe ser mayor a cero",
   movements_share: "Mi parte debe estar entre 0 y el monto",
+  card_statements_order: "El vencimiento tiene que ser después del cierre",
 };
 
 /** Turns D1 constraint failures into 400/409 instead of a bare 500. */

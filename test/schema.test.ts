@@ -18,7 +18,7 @@ describe("schema constraints", () => {
     db = migratedDb();
     db.exec(`
       INSERT INTO accounts (id, name, kind, bucket) VALUES (1, 'Banco', 'banco', 'disponible'), (2, 'Broker', 'broker', 'invertido');
-      INSERT INTO accounts (id, name, kind, closing_day, due_day, pays_from_account_id) VALUES (3, 'Visa', 'tarjeta', 28, 10, 1);
+      INSERT INTO accounts (id, name, kind, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (3, 'Visa', 'tarjeta', 30, 4, 8, 1);
       INSERT INTO groups (id, name) VALUES (1, 'Comida');
       INSERT INTO concepts (id, name, group_id, kind) VALUES (1, 'Supermercado', 1, 'gasto');
     `);
@@ -36,6 +36,11 @@ describe("schema constraints", () => {
   it("rejects a card without closing/due days and a bank with a bucketless shape", () => {
     expect(() => db.exec("INSERT INTO accounts (name, kind) VALUES ('Amex', 'tarjeta')")).toThrow(/CHECK/);
     expect(() => db.exec("INSERT INTO accounts (name, kind) VALUES ('Efectivo', 'efectivo')")).toThrow(/CHECK/);
+  });
+
+  it("rejects a corrected card statement due before it closes", () => {
+    expect(() => db.exec("INSERT INTO card_statements VALUES (3, '2026-12', '2026-12-31', '2027-01-08')")).not.toThrow();
+    expect(() => db.exec("INSERT INTO card_statements VALUES (3, '2027-01', '2027-01-28', '2027-01-28')")).toThrow(/CHECK/);
   });
 
   it("rejects an expense whose share exceeds the amount or is missing", () => {

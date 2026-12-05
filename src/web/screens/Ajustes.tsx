@@ -1,9 +1,14 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, errText, type Account, type Concept, type Group } from "../api";
+import { api, errText, type Account, type Concept, type Group, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
 const CONCEPT_KINDS = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["reintegro", "Reintegro (no cuenta como ingreso)"]] as const;
+const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const closingText = (a: Account) =>
+  a.closingWeekday === null ? `cierra el ${a.closingDay}` : `cierra el ${WEEKDAYS[a.closingWeekday]} más cercano al ${a.closingDay}`;
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 const label = (list: readonly (readonly [string, string])[], v: string | null) => list.find(([k]) => k === v)?.[1] ?? v ?? "";
 
 export function Ajustes() {
@@ -45,11 +50,12 @@ export function Ajustes() {
                     <span class="title">{a.name}</span>
                     <span class="sub">
                       {label(ACCOUNT_KINDS, a.kind)} · {a.currency}
-                      {a.kind === "tarjeta" ? ` · cierra ${a.closingDay}, vence ${a.dueDay}` : ` · ${label(BUCKETS, a.bucket)}`}
+                      {a.kind === "tarjeta" ? ` · ${closingText(a)}, vence ${a.dueOffsetDays} días después` : ` · ${label(BUCKETS, a.bucket)}`}
                     </span>
                   </span>
                   {!a.active && <span class="badge gray">inactiva</span>}
                 </button>
+                {a.kind === "tarjeta" && a.active && <CardStatements card={a} />}
               </li>
             ),
           )}
@@ -143,16 +149,17 @@ function AccountForm({ value, accounts, onSave, onCancel }: { value?: Account; a
     kind: value?.kind ?? "banco",
     bucket: value?.bucket ?? "disponible",
     currency: value?.currency ?? "ARS",
-    closingDay: value?.closingDay ?? 28,
-    dueDay: value?.dueDay ?? 10,
+    closingDay: value?.closingDay ?? 30,
+    closingWeekday: value ? value.closingWeekday : 4,
+    dueOffsetDays: value?.dueOffsetDays ?? 8,
     paysFromAccountId: value?.paysFromAccountId ?? accounts.find((a) => a.kind !== "tarjeta")?.id ?? 0,
     active: value?.active ?? true,
   });
   const set = (p: Partial<typeof v>) => setV((s) => ({ ...s, ...p }));
   const card = v.kind === "tarjeta";
   const body = card
-    ? { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: null, closingDay: v.closingDay, dueDay: v.dueDay, paysFromAccountId: v.paysFromAccountId }
-    : { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: v.bucket, closingDay: null, dueDay: null, paysFromAccountId: null };
+    ? { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: null, closingDay: v.closingDay, closingWeekday: v.closingWeekday, dueOffsetDays: v.dueOffsetDays, paysFromAccountId: v.paysFromAccountId }
+    : { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: v.bucket, closingDay: null, closingWeekday: null, dueOffsetDays: null, paysFromAccountId: null };
   const payers = accounts.filter((a) => a.kind !== "tarjeta" && a.id !== value?.id);
   return (
     <FormShell onSave={() => onSave(body)} onCancel={onCancel}>
@@ -175,9 +182,16 @@ function AccountForm({ value, accounts, onSave, onCancel }: { value?: Account; a
       {card ? (
         <>
           <div class="row">
-            <label class="field"><span>Día de cierre</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
-            <label class="field"><span>Día de vencimiento</span><input class="input" type="number" min={1} max={31} required value={v.dueDay} onInput={(e) => set({ dueDay: Number(e.currentTarget.value) })} /></label>
+            <label class="field"><span>Cierre: día</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
+            <label class="field">
+              <span>Cómo cierra</span>
+              <select class="input" value={v.closingWeekday ?? ""} onChange={(e) => set({ closingWeekday: e.currentTarget.value === "" ? null : Number(e.currentTarget.value) })}>
+                <option value="">Ese día fijo</option>
+                {WEEKDAYS.map((d, i) => <option key={i} value={i}>El {d} más cercano</option>)}
+              </select>
+            </label>
           </div>
+          <label class="field"><span>Vence: días después del cierre</span><input class="input" type="number" min={1} max={31} required value={v.dueOffsetDays} onInput={(e) => set({ dueOffsetDays: Number(e.currentTarget.value) })} /></label>
           <label class="field">
             <span>Se paga desde</span>
             <select class="input" required value={v.paysFromAccountId || ""} onChange={(e) => set({ paysFromAccountId: Number(e.currentTarget.value) })}>
@@ -237,5 +251,48 @@ function ConceptForm({ value, groups, onSave, onCancel }: { value?: Concept; gro
       </div>
       {value && <label class="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.currentTarget.checked)} /> Activo</label>}
     </FormShell>
+  );
+}
+
+/** Next statements of a card: dates by rule, editable to match the real statement; installments re-flow on save. */
+function CardStatements({ card }: { card: Account }) {
+  const [rows, setRows] = useState<Statement[] | null>(null);
+  const [error, setError] = useState("");
+  const load = () => api<Statement[]>(`/accounts/${card.id}/statements?count=6`).then(setRows, (e) => setError(errText(e)));
+  async function run(month: string, init: { method: string; body?: object }) {
+    setError("");
+    try {
+      await api(`/accounts/${card.id}/statements/${month}`, init);
+      await load();
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+  return (
+    <details style={{ margin: "0 0 10px 12px" }} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && !rows && load()}>
+      <summary class="sub">Próximos resúmenes</summary>
+      {error && <p class="error" role="alert">{error}</p>}
+      {rows?.map((r) => <StatementRow key={`${r.month}${r.closingDate}${r.dueDate}`} row={r} onSave={(b) => run(r.month, { method: "PUT", body: b })} onReset={() => run(r.month, { method: "DELETE" })} />)}
+    </details>
+  );
+}
+
+function StatementRow({ row, onSave, onReset }: { row: Statement; onSave: (b: { closingDate: string; dueDate: string }) => void; onReset: () => void }) {
+  const [closingDate, setClosing] = useState(row.closingDate);
+  const [dueDate, setDue] = useState(row.dueDate);
+  const dirty = closingDate !== row.closingDate || dueDate !== row.dueDate;
+  return (
+    <div style={{ marginTop: 10 }}>
+      <span class="title">{monthLabel(row.month)}{row.overridden && <span class="badge" style={{ marginLeft: 6 }}>real</span>}</span>
+      <div class="row">
+        <label class="field"><span>Cierre</span><input class="input" type="date" required value={closingDate} onInput={(e) => setClosing(e.currentTarget.value)} /></label>
+        <label class="field"><span>Vence</span><input class="input" type="date" required value={dueDate} onInput={(e) => setDue(e.currentTarget.value)} /></label>
+      </div>
+      {dirty ? (
+        <button type="button" class="btn" style={{ marginTop: 6 }} onClick={() => onSave({ closingDate, dueDate })}>Guardar</button>
+      ) : (
+        row.overridden && <button type="button" class="btn secondary" style={{ marginTop: 6 }} onClick={onReset}>Volver a la regla</button>
+      )}
+    </div>
   );
 }

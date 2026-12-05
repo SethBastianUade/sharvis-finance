@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildImport, parseCuotas, parseMonthTitle, toSql, type Cell, type Mapping, type Sheet } from "../scripts/lib/import-core.ts";
+import { buildImport, keepInstallments, parseCuotas, parseMonthTitle, toSql, type Cell, type Mapping, type Sheet } from "../scripts/lib/import-core.ts";
 
 // Builds a sheet from A1-style cells; "=123" marks a formula with cached value 123.
 function sheet(name: string, cells: Record<string, string | number>): Sheet {
@@ -14,15 +14,17 @@ function sheet(name: string, cells: Record<string, string | number>): Sheet {
   return { name, rows };
 }
 
+const rule = { closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 }; // Thursday nearest the 30th, due 8 days later
 const mapping: Mapping = {
   sheets: { economia: "^Plan (\\d{4})$", cards: "^Card (\\d{4})$" },
-  accounts: { bank: "Banco", cards: [{ totalLabel: "TOTAL VISA", name: "Visa", closingDay: 28, dueDay: 10 }, { totalLabel: "TOTAL AMEX", name: "Amex", closingDay: 28, dueDay: 10 }] },
+  accounts: { bank: "Banco", cards: [{ totalLabel: "TOTAL VISA", name: "Visa", ...rule }, { totalLabel: "TOTAL AMEX", name: "Amex", ...rule }] },
   salary: { header: "SUELDOS", concept: "Sueldo", group: "Ingresos" },
   card: { concept: "Tarjeta", group: "Tarjetas", refundConcept: "Reintegro tarjeta", refundGroup: "Reintegros", thirdPartyTitle: "Otro" },
   rows: {
     Alquiler: { kind: "gasto", concept: "Alquiler", group: "Fijos" },
     Devolucion: { kind: "reintegro", concept: "Devolución", group: "Reintegros" },
     Ahorro: { kind: "review", reason: "¿Entre cuentas?" },
+    Regalo: { kind: "ingreso", concept: "Regalos", group: "Ingresos" },
     Total: { kind: "skip" },
   },
 };
@@ -50,7 +52,7 @@ describe("monthly sheet", () => {
   const cells: Record<string, string | number> = { A3: "SUELDOS", C3: "Extra", A4: "Noviembre", B4: 1000, C4: "*con bono", A5: "Diciembre", B5: 1100, A6: 2027, A7: "Enero", B7: 1200 };
   months.forEach((m, i) => (cells[`${cols[i]}15`] = m));
   cells["T15"] = "Enero"; // spills into next year, which has its own sheet
-  Object.assign(cells, { A15: "Diciembre", G16: "Alquiler", H16: 500, T16: 600, G17: "Devolucion", I17: -50, G18: "Ahorro", J18: -70, G19: "Total", H19: "=500", G20: "Raro", H20: 1, K21: 9 });
+  Object.assign(cells, { A15: "Diciembre", G16: "Alquiler", H16: 500, T16: 600, G17: "Devolucion", I17: -50, G18: "Ahorro", J18: -70, G19: "Total", H19: "=500", G20: "Raro", H20: 1, K21: 9, G22: "Regalo", L22: -300, M22: 40 });
   const res = buildImport([sheet("Plan 2026", cells), sheet("Plan 2027", {})], mapping, "2026-12-05");
 
   it("imports salaries at month end, with the side note, and skips months owned by the next sheet", () => {
@@ -69,6 +71,11 @@ describe("monthly sheet", () => {
     expect(res.movements.find((m) => m.concept === "Devolución")).toMatchObject({ kind: "ingreso", amountCents: 5000, myShareCents: null });
     const reasons = res.review.map((r) => `${r.cell}:${r.reason}`);
     expect(reasons).toEqual(expect.arrayContaining(["J18:¿Entre cuentas?", "H20:Concepto sin mapear", "K21:Fila sin nombre", "T16:Mes cubierto por la hoja de 2027"]));
+    // Money in is negative in the matrix; a positive "ingreso" there is suspicious and goes to review.
+    expect(res.movements.find((m) => m.concept === "Regalos")).toMatchObject({ kind: "ingreso", amountCents: 30000, date: "2026-05-01" });
+    expect(reasons).toContain("M22:Signo inesperado en un ingreso");
+    const ignoring = buildImport([sheet("Plan 2026", cells), sheet("Plan 2027", {})], { ...mapping, ignoreCells: ["Plan 2026!K21"] }, "2026-12-05");
+    expect(ignoring.review.some((r) => r.cell === "K21")).toBe(false);
     expect(res.movements.some((m) => m.amountCents === 50000 && m.date.startsWith("2027"))).toBe(false);
     expect(res.concepts.find((c) => c.name === "Devolución")?.kind).toBe("reintegro");
   });
@@ -97,8 +104,9 @@ describe("card sheets", () => {
   it("groups installments across statements into one series paid on each due date", () => {
     const libro = res.movements.filter((m) => m.note === "Libro");
     expect(libro.map((m) => [m.date, m.cashDate, m.series?.index, m.status])).toEqual([
-      ["2026-01-01", "2026-02-10", 1, "previsto"],
-      ["2026-01-01", "2026-03-10", 2, "previsto"],
+      // December closed on Thu Jan 1, so the January purchase is dated Jan 2; due dates follow the Thursday rule.
+      ["2026-01-02", "2026-02-06", 1, "previsto"],
+      ["2026-01-02", "2026-03-13", 2, "previsto"],
     ]);
     expect(libro[0]!.series!.key).toBe(libro[1]!.series!.key);
     expect(res.series.find((s) => s.key === libro[0]!.series!.key)).toMatchObject({ kind: "cuotas", total: 3 });
@@ -112,6 +120,13 @@ describe("card sheets", () => {
       ["Visa", 4000], // the February copy sits in the Visa block of its statement
     ]);
     expect(res.movements.find((m) => m.note === "Total viaje")?.amountCents).toBe(3000);
+    const routed = buildImport([card2025, card2026], { ...mapping, card: { ...mapping.card, thirdPartyCard: "Visa" } }, "2026-02-01");
+    expect(routed.movements.filter((m) => m.note === "Zapatos").map((m) => m.account)).toEqual(["Visa", "Visa"]);
+  });
+
+  it("cuts installments past the purchase's total and repeated positions", () => {
+    const lines = [10, 11, 11, 12, 13].map((statement) => ({ statement, n: 3 }));
+    expect(keepInstallments(lines, 10).map((x) => [x.l.statement, x.index])).toEqual([[10, 1], [11, 2], [12, 3]]);
   });
 
   it("uses the paying year's sheet for a repeated statement and reconciles against each TOTAL", () => {

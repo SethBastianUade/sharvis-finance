@@ -33,21 +33,37 @@ export const accounts = sqliteTable(
     // A card holds no money of its own, so it has no bucket; its statement is paid from `paysFromAccountId`.
     bucket: text("bucket", { enum: BUCKETS }),
     currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
+    // Cards: the statement closes on `closingDay`, or on the `closingWeekday` (0 = Sunday … 4 = Thursday) nearest
+    // to it, and is due `dueOffsetDays` later. A single statement can be corrected in card_statements.
     closingDay: integer("closing_day"),
-    dueDay: integer("due_day"),
+    closingWeekday: integer("closing_weekday"),
+    dueOffsetDays: integer("due_offset_days"),
     paysFromAccountId: integer("pays_from_account_id").references((): AnySQLiteColumn => accounts.id),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     createdAt: createdAt(),
   },
   // SQLite treats a CHECK that evaluates to NULL as passing, so nullable columns get an explicit IS NOT NULL.
+  // shortcut: closing_weekday (0–6) is validated by the API, not here; changing a CHECK means rebuilding the table,
+  // which D1's always-on foreign keys turn into a risky migration. Add it if the table is ever rebuilt for another reason.
   (t) => [
     check(
       "accounts_card_shape",
-      sql`(${t.kind} = 'tarjeta' AND ${t.bucket} IS NULL AND ${t.closingDay} IS NOT NULL AND ${t.dueDay} IS NOT NULL
-            AND ${t.paysFromAccountId} IS NOT NULL AND ${t.closingDay} BETWEEN 1 AND 31 AND ${t.dueDay} BETWEEN 1 AND 31)
-       OR (${t.kind} <> 'tarjeta' AND ${t.bucket} IS NOT NULL AND ${t.closingDay} IS NULL AND ${t.dueDay} IS NULL AND ${t.paysFromAccountId} IS NULL)`,
+      sql`(${t.kind} = 'tarjeta' AND ${t.bucket} IS NULL AND ${t.closingDay} IS NOT NULL AND ${t.dueOffsetDays} IS NOT NULL
+            AND ${t.paysFromAccountId} IS NOT NULL AND ${t.closingDay} BETWEEN 1 AND 31 AND ${t.dueOffsetDays} BETWEEN 1 AND 31)
+       OR (${t.kind} <> 'tarjeta' AND ${t.bucket} IS NOT NULL AND ${t.closingDay} IS NULL AND ${t.dueOffsetDays} IS NULL AND ${t.paysFromAccountId} IS NULL)`,
     ),
   ],
+);
+
+export const cardStatements = sqliteTable(
+  "card_statements",
+  {
+    accountId: integer("account_id").notNull().references(() => accounts.id),
+    month: text("month").notNull(),
+    closingDate: text("closing_date").notNull(),
+    dueDate: text("due_date").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.accountId, t.month] }), check("card_statements_order", sql`${t.dueDate} > ${t.closingDate}`)],
 );
 
 export const groups = sqliteTable("groups", {

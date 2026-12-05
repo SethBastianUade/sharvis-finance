@@ -1,24 +1,74 @@
 {
-  "sheets": { "economia": "^Presupuesto (\\d{4})$", "cards": "^Tarjeta (\\d{4})$" },
+  "sheets": {
+    "economia": "^Presupuesto (\\d{4})$",
+    "cards": "^Tarjeta (\\d{4})$"
+  },
   "accounts": {
     "bank": "Banco",
-    "cards": [{ "totalLabel": "TOTAL VISA", "name": "Visa", "closingDay": 28, "dueDay": 10 }]
+    "others": [
+      {
+        "name": "Billetera",
+        "kind": "billetera",
+        "bucket": "disponible"
+      }
+    ],
+    "cards": [
+      {
+        "totalLabel": "TOTAL VISA",
+        "name": "Visa",
+        "closingDay": 30,
+        "closingWeekday": 4,
+        "dueOffsetDays": 8
+      }
+    ]
   },
-  "salary": { "header": "SUELDOS", "concept": "Sueldo", "group": "Ingresos", "seriesFrom": "2030-01" },
+  "salary": {
+    "header": "SUELDOS",
+    "concept": "Sueldo",
+    "group": "Ingresos",
+    "seriesFrom": "2030-01"
+  },
   "card": {
     "concept": "Compras con tarjeta",
     "group": "Tarjetas",
     "refundConcept": "Reintegros tarjeta",
     "refundGroup": "Reintegros",
-    "thirdPartyTitle": "Terceros"
+    "thirdPartyTitle": "Terceros",
+    "thirdPartyCard": "Visa"
   },
-  "groups": { "Gastos fijos": { "essential": true } },
+  "groups": {
+    "Gastos fijos": {
+      "essential": true
+    }
+  },
   "rows": {
-    "Alquiler": { "kind": "gasto", "concept": "Alquiler", "group": "Gastos fijos" },
-    "Gimnasio": { "kind": "gasto", "concept": "Gimnasio", "group": "Otros gastos" },
-    "Devolución de terceros": { "kind": "reintegro", "concept": "Reintegros", "group": "Reintegros" },
-    "Ahorro": { "kind": "review", "reason": "¿Entre cuentas?" },
-    "Tarjetas": { "kind": "skip" },
-    "Total": { "kind": "skip" }
-  }
+    "Alquiler": {
+      "kind": "gasto",
+      "concept": "Alquiler",
+      "group": "Gastos fijos"
+    },
+    "Gimnasio": {
+      "kind": "gasto",
+      "concept": "Gimnasio",
+      "group": "Otros gastos"
+    },
+    "Devolución de terceros": {
+      "kind": "reintegro",
+      "concept": "Reintegros",
+      "group": "Reintegros"
+    },
+    "Ahorro": {
+      "kind": "review",
+      "reason": "¿Entre cuentas?"
+    },
+    "Tarjetas": {
+      "kind": "skip"
+    },
+    "Total": {
+      "kind": "skip"
+    }
+  },
+  "ignoreCells": [
+    "Presupuesto 2030!L22"
+  ]
 }

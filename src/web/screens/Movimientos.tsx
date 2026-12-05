@@ -29,16 +29,17 @@ export function Movimientos() {
   }, []);
 
   useEffect(() => {
-    // Debounce the text search a little so each keystroke does not hit D1.
+    // Debounce the text search a little so each keystroke does not hit D1; drop answers to filters already left behind.
+    let stale = false;
     const t = setTimeout(() => {
       const p = new URLSearchParams({ month: f.month });
       for (const k of ["kind", "status", "accountId", "q"] as const) if (f[k]) p.set(k, f[k]);
       api<Movement[]>(`/movements?${p}`).then(
-        (r) => (setRows(r), setError("")),
-        (e) => setError(errText(e)),
+        (r) => !stale && (setRows(r), setError("")),
+        (e) => !stale && setError(errText(e)),
       );
     }, f.q ? 250 : 0);
-    return () => clearTimeout(t);
+    return () => ((stale = true), clearTimeout(t));
   }, [f]);
 
   const days = useMemo(() => {

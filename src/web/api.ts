@@ -7,10 +7,12 @@ export interface Account {
   bucket: string | null;
   currency: Currency;
   closingDay: number | null;
-  dueDay: number | null;
+  closingWeekday: number | null;
+  dueOffsetDays: number | null;
   paysFromAccountId: number | null;
   active: boolean;
 }
+export interface Statement { month: string; closingDate: string; dueDate: string; overridden: boolean }
 export interface Group { id: number; name: string; essential: boolean }
 export interface Concept { id: number; name: string; groupId: number; kind: "gasto" | "ingreso" | "reintegro"; active: boolean }
 export interface Movement {

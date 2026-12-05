@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, cardDueDate, isIsoDate, monthRange } from "../src/shared/dates";
+import { installmentDue, purchaseDateIn, statementDates, statementFor } from "../src/shared/cards";
+import { addDays, addMonths, isIsoDate, monthRange, weekday } from "../src/shared/dates";
 import { formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
 
 describe("dates", () => {
@@ -16,22 +17,44 @@ describe("dates", () => {
     expect(monthRange("2026-02")).toEqual({ from: "2026-02-01", to: "2026-02-28" });
   });
 
-  it("puts a card purchase on the statement due after its close", () => {
-    // Closes 28, due 10: like the spreadsheet, December purchases are paid in January.
-    expect(cardDueDate("2026-12-05", 28, 10)).toBe("2027-01-10");
-    expect(cardDueDate("2026-12-28", 28, 10)).toBe("2027-01-10"); // closing day still enters
-    expect(cardDueDate("2026-12-29", 28, 10)).toBe("2027-02-10"); // after close → next statement
+  it("adds days and knows the weekday", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(addDays("2028-03-01", -1)).toBe("2028-02-29");
+    expect(weekday("2026-12-31")).toBe(4); // Thursday
+  });
+});
+
+describe("card statements", () => {
+  // A common bank rule: closes on the Thursday nearest the 30th, due 8 days later.
+  const visa = { closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 };
+
+  it("closes on the nearest Thursday, even in the next month", () => {
+    expect(statementDates(visa, "2026-12")).toEqual({ closing: "2026-12-31", due: "2027-01-08" });
+    expect(statementDates(visa, "2026-11")).toEqual({ closing: "2026-12-03", due: "2026-12-11" }); // 30th is a Monday
+    expect(statementDates({ closingDay: 25, closingWeekday: null, dueOffsetDays: 10 }, "2026-02")).toEqual({ closing: "2026-02-25", due: "2026-03-07" });
   });
 
-  it("handles due dates in the same month as the close and short months", () => {
-    expect(cardDueDate("2026-03-02", 5, 20)).toBe("2026-03-20");
-    expect(cardDueDate("2026-03-06", 5, 20)).toBe("2026-04-20");
-    expect(cardDueDate("2026-02-27", 31, 10)).toBe("2026-03-10"); // closes on the 28th in February
+  it("treats February's 30th as month start + 29 days", () => {
+    expect(statementDates(visa, "2027-02").closing).toBe("2027-03-04"); // target Tue Mar 2
   });
 
-  it("moves each installment one month later", () => {
-    expect(cardDueDate("2026-12-05", 28, 10, 2)).toBe("2027-03-10");
-    expect(cardDueDate("2026-12-05", 28, 31, 2)).toBe("2027-02-28");
+  it("puts a purchase on the closing day in that statement and the next day in the following one", () => {
+    expect(statementDates(visa, "2025-09").closing).toBe("2025-10-02");
+    expect(statementFor("2025-10-02", visa)).toBe("2025-09");
+    expect(statementFor("2025-10-03", visa)).toBe("2025-10");
+  });
+
+  it("pays each installment on a later statement, honoring corrected dates", () => {
+    expect([0, 1, 2].map((k) => installmentDue("2026-12-05", visa, {}, k))).toEqual(["2027-01-08", "2027-02-05", "2027-03-12"]);
+    const real = { "2027-01": { closing: "2027-01-26", due: "2027-02-03" } };
+    expect(installmentDue("2026-12-05", visa, real, 1)).toBe("2027-02-03");
+    expect(statementFor("2027-01-27", visa, real)).toBe("2027-02"); // closed early, so this purchase moves on
+  });
+
+  it("dates an imported purchase inside its month and its statement", () => {
+    expect(purchaseDateIn("2026-12", visa)).toBe("2026-12-04"); // November closed on Dec 3
+    expect(purchaseDateIn("2026-11", visa)).toBe("2026-11-01");
+    for (const m of ["2025-10", "2026-12", "2027-03"]) expect(statementFor(purchaseDateIn(m, visa), visa)).toBe(m);
   });
 });
 
@@ -68,17 +91,17 @@ describe("money", () => {
 import { planMovement } from "../src/shared/movements";
 
 describe("planMovement", () => {
-  const visa = { kind: "tarjeta", closingDay: 28, dueDay: 10 };
-  const bank = { kind: "banco", closingDay: null, dueDay: null };
+  const visa = { kind: "tarjeta", closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 };
+  const bank = { kind: "banco", closingDay: null, closingWeekday: null, dueOffsetDays: null };
   const today = "2026-12-05";
 
   it("splits a card purchase into installments paid on consecutive statements", () => {
     const p = planMovement({ kind: "gasto", status: "real", date: "2026-12-05", amountCents: 10000, installments: 3 }, visa, today);
     expect(p.series).toEqual({ kind: "cuotas", total: 3 });
     expect(p.rows.map((r) => [r.cashDate, r.amountCents, r.status, r.seriesIndex])).toEqual([
-      ["2027-01-10", 3334, "real", 1],
-      ["2027-02-10", 3333, "previsto", 2],
-      ["2027-03-10", 3333, "previsto", 3],
+      ["2027-01-08", 3334, "real", 1],
+      ["2027-02-05", 3333, "previsto", 2],
+      ["2027-03-12", 3333, "previsto", 3],
     ]);
   });
 
@@ -117,13 +140,13 @@ describe("planMovement", () => {
 import { patchRow } from "../src/shared/movements";
 
 describe("patchRow", () => {
-  const visa = { kind: "tarjeta", closingDay: 28, dueDay: 10 };
-  const bank = { kind: "banco", closingDay: null, dueDay: null };
+  const visa = { kind: "tarjeta", closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 };
+  const bank = { kind: "banco", closingDay: null, closingWeekday: null, dueOffsetDays: null };
   const row = { date: "2026-12-05", amountCents: 1000, myShareCents: 500, seriesIndex: 3 };
 
   it("keeps the installment offset when recomputing a cuota's cash date", () => {
-    expect(patchRow(row, {}, visa, "gasto", "cuotas").cashDate).toBe("2027-03-10");
-    expect(patchRow(row, {}, visa, "gasto", "repeticion").cashDate).toBe("2027-01-10");
+    expect(patchRow(row, {}, visa, "gasto", "cuotas").cashDate).toBe("2027-03-12");
+    expect(patchRow(row, {}, visa, "gasto", "repeticion").cashDate).toBe("2027-01-08");
     expect(patchRow(row, { date: "2026-12-20" }, bank, "gasto", null).cashDate).toBe("2026-12-20");
   });
 

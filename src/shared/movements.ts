@@ -1,5 +1,6 @@
 // Turns one "Nuevo movimiento" form into the rows to store: card installments, repetitions and cash dates.
-import { addMonths, cardDueDate, type IsoDate } from "./dates.ts";
+import { installmentDue, type Overrides } from "./cards.ts";
+import { addMonths, type IsoDate } from "./dates.ts";
 import { shareCents, splitCents } from "./money.ts";
 
 export type Kind = "gasto" | "ingreso" | "transfer" | "ajuste";
@@ -8,7 +9,8 @@ export type Status = "real" | "previsto";
 export interface AccountInfo {
   kind: string;
   closingDay: number | null;
-  dueDay: number | null;
+  closingWeekday: number | null;
+  dueOffsetDays: number | null;
 }
 
 export interface MovementInput {
@@ -38,14 +40,15 @@ export interface Plan {
 }
 
 /** Cash date for one row: card movements are paid on the statement due date, everything else on its own date. */
-export function cashDateFor(date: IsoDate, account: AccountInfo, installmentIndex = 0): IsoDate {
-  if (account.kind === "tarjeta" && account.closingDay && account.dueDay) {
-    return cardDueDate(date, account.closingDay, account.dueDay, installmentIndex);
+export function cashDateFor(date: IsoDate, account: AccountInfo, installmentIndex = 0, overrides: Overrides = {}): IsoDate {
+  if (account.kind === "tarjeta" && account.closingDay && account.dueOffsetDays) {
+    const rule = { closingDay: account.closingDay, closingWeekday: account.closingWeekday, dueOffsetDays: account.dueOffsetDays };
+    return installmentDue(date, rule, overrides, installmentIndex);
   }
   return date;
 }
 
-export function planMovement(input: MovementInput, account: AccountInfo, today: IsoDate): Plan {
+export function planMovement(input: MovementInput, account: AccountInfo, today: IsoDate, overrides: Overrides = {}): Plan {
   const isCard = account.kind === "tarjeta";
   const n = isCard && input.kind === "gasto" ? Math.max(1, input.installments ?? 1) : 1;
   const share = (amount: number) => (input.kind === "gasto" ? shareCents(amount, input.share) : null);
@@ -57,7 +60,7 @@ export function planMovement(input: MovementInput, account: AccountInfo, today: 
     return {
       series: { kind: "cuotas", total: n },
       rows: parts.map((amountCents, i) => {
-        const cashDate = cashDateFor(input.date, account, i);
+        const cashDate = cashDateFor(input.date, account, i, overrides);
         return {
           date: input.date,
           cashDate,
@@ -79,7 +82,7 @@ export function planMovement(input: MovementInput, account: AccountInfo, today: 
         const date = addMonths(input.date, i);
         return {
           date,
-          cashDate: cashDateFor(date, account),
+          cashDate: cashDateFor(date, account, 0, overrides),
           amountCents: input.amountCents,
           myShareCents: share(input.amountCents),
           status: i === 0 ? input.status : date > today ? "previsto" : input.status,
@@ -91,7 +94,7 @@ export function planMovement(input: MovementInput, account: AccountInfo, today: 
 
   const row: MovementRow = {
     date: input.date,
-    cashDate: cashDateFor(input.date, account),
+    cashDate: cashDateFor(input.date, account, 0, overrides),
     amountCents: input.amountCents,
     myShareCents: share(input.amountCents),
     status: input.status,
@@ -117,6 +120,7 @@ export function patchRow(
   account: AccountInfo,
   kind: Kind,
   seriesKind: "cuotas" | "repeticion" | null,
+  overrides: Overrides = {},
 ): { date: IsoDate; cashDate: IsoDate; amountCents: number; myShareCents: number | null } {
   const date = change.date ?? row.date;
   const amountCents = change.amountCents ?? row.amountCents;
@@ -129,5 +133,5 @@ export function patchRow(
           ? Math.round((amountCents * (row.myShareCents ?? row.amountCents)) / row.amountCents)
           : row.myShareCents;
   const index = seriesKind === "cuotas" && row.seriesIndex ? row.seriesIndex - 1 : 0;
-  return { date, cashDate: cashDateFor(date, account, index), amountCents, myShareCents };
+  return { date, cashDate: cashDateFor(date, account, index, overrides), amountCents, myShareCents };
 }

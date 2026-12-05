@@ -1,7 +1,7 @@
 // Pure core of the spreadsheet import: reads a grid of cells, returns movements, a review list and card reconciliations.
 // Nothing workbook-specific lives here: sheet names, labels and concepts come from import/mapping.json (gitignored).
+import { purchaseDateIn, statementDates } from "../../src/shared/cards.ts";
 import { toIso, daysInMonth, type IsoDate } from "../../src/shared/dates.ts";
-import { cashDateFor } from "../../src/shared/movements.ts";
 
 export type CellValue = string | number | null;
 export interface Cell {
@@ -22,15 +22,21 @@ export type RowRule =
 export interface CardConfig {
   totalLabel: string;
   name: string;
+  /** Closing rule, as on the account: day 30 + weekday 4 = the Thursday nearest the 30th. */
   closingDay: number;
-  dueDay: number;
+  closingWeekday: number | null;
+  dueOffsetDays: number;
 }
 
 export interface Mapping {
   sheets: { economia: string; cards: string };
-  accounts: { bank: string; cards: CardConfig[] };
+  /** `bank` receives the sheet's non-card rows and pays the cards; `others` are created empty. */
+  accounts: { bank: string; others?: { name: string; kind: string; bucket: string }[]; cards: CardConfig[] };
   salary: { header: string; concept: string; group: string; seriesFrom?: string };
-  card: { concept: string; group: string; refundConcept: string; refundGroup: string; thirdPartyTitle: string };
+  /** thirdPartyCard: the card third-party blocks were bought with, when their TOTAL label says otherwise. */
+  card: { concept: string; group: string; refundConcept: string; refundGroup: string; thirdPartyTitle: string; thirdPartyCard?: string };
+  /** Cells to leave out without review, as "Sheet!A1". */
+  ignoreCells?: string[];
   groups?: Record<string, { essential: boolean }>;
   rows: Record<string, RowRule>;
 }
@@ -231,8 +237,9 @@ function readCardSheets(sheets: Sheet[], m: Mapping, review: ReviewItem[], recon
 
     const top = Math.min(...chosen.blocks.map((b) => b.headerRow));
     for (const b of chosen.blocks) {
-      const card = m.accounts.cards.find((c) => norm(c.totalLabel) === norm(b.totalLabel)) ?? (b.headerRow === top ? m.accounts.cards[0] : undefined);
       const thirdParty = norm(b.title).includes(norm(m.card.thirdPartyTitle));
+      const byName = thirdParty && m.card.thirdPartyCard ? m.accounts.cards.find((c) => c.name === m.card.thirdPartyCard) : undefined;
+      const card = byName ?? m.accounts.cards.find((c) => norm(c.totalLabel) === norm(b.totalLabel)) ?? (b.headerRow === top ? m.accounts.cards[0] : undefined);
       let sum = 0, count = 0;
       for (const l of b.lines) {
         const where = cellName(l.r, b.band);
@@ -252,6 +259,22 @@ function readCardSheets(sheets: Sheet[], m: Mapping, review: ReviewItem[], recon
     }
   }
   return lines;
+}
+
+/**
+ * Installment position = statements since the first one, so a counter the sheet forgot to advance still lands
+ * in order. Positions past the purchase's total (or repeated) are dropped: the user decided to cut there.
+ */
+export function keepInstallments<T extends { statement: number; n: number }>(lines: T[], first: number): { l: T; index: number }[] {
+  const seen = new Set<number>();
+  const out: { l: T; index: number }[] = [];
+  for (const l of [...lines].sort((a, b) => a.statement - b.statement)) {
+    const index = l.statement - first + 1;
+    if (index < 1 || index > l.n || seen.has(index)) continue;
+    seen.add(index);
+    out.push({ l, index });
+  }
+  return out;
 }
 
 /** Installments of one purchase share name, card, count and amount; the sheet copies each one into its statement. */
@@ -276,35 +299,36 @@ function cardMovements(lines: CardLine[], m: Mapping, today: IsoDate, review: Re
   for (const [key, g] of groups) {
     const firsts = g.map((l) => l.statement - l.k + 1);
     const first = [...firsts].sort((a, b) => firsts.filter((x) => x === b).length - firsts.filter((x) => x === a).length)[0]!;
-    const { year, month } = ym(first);
-    const date = toIso(year, month, 1); // the sheet's purchase dates are unreliable: day 1 of the first statement's month
-    const inSeries = g[0]!.n > 1 && g[0]!.amountCents > 0;
-    if (inSeries) series.push({ key, kind: "cuotas", total: g[0]!.n });
-    for (const l of g) {
-      if (l.statement - l.k + 1 !== first)
-        review.push({ sheet: l.sheet, cell: "-", reason: "Contador de cuota no avanza (importada igual)", label: `${l.name} ${l.k}/${l.n} en ${ymStr(l.statement)}`, amountCents: l.amountCents });
-      const st = ym(l.statement);
-      const cashDate = cashDateFor(toIso(st.year, st.month, 1), { kind: "tarjeta", closingDay: l.card.closingDay, dueDay: l.card.dueDay });
+    const n = g[0]!.n;
+    const inSeries = n > 1 && g[0]!.amountCents > 0;
+    const kept = inSeries ? keepInstallments(g, first) : g.map((l) => ({ l, index: 1 }));
+    for (const l of g) if (!kept.some((x) => x.l === l))
+      review.push({ sheet: l.sheet, cell: "-", reason: "Cuota de más: pasa el total de la compra (descartada)", label: `${l.name} ${l.k}/${l.n} en ${ymStr(l.statement)}`, amountCents: l.amountCents });
+    if (inSeries) series.push({ key, kind: "cuotas", total: n });
+    const card = g[0]!.card;
+    for (const { l, index } of kept) {
       const refund = l.amountCents < 0;
+      // The sheet's purchase dates are unreliable: date it inside its first statement, and pay each installment
+      // on the due date of the statement it was copied into.
+      const cashDate = statementDates(card, ymStr(l.statement)).due;
       movements.push({
         kind: refund ? "ingreso" : "gasto",
         status: cashDate <= today ? "real" : "previsto",
-        date: refund ? toIso(st.year, st.month, 1) : date,
+        date: purchaseDateIn(ymStr(inSeries ? first : l.statement), card),
         cashDate,
-        account: l.card.name,
+        account: card.name,
         concept: refund ? m.card.refundConcept : m.card.concept,
         amountCents: Math.abs(l.amountCents),
         myShareCents: refund ? null : l.thirdParty ? 0 : l.amountCents,
         note: l.name,
-        series: inSeries ? { key, index: l.k } : undefined,
+        series: inSeries ? { key, index } : undefined,
       });
     }
   }
-  // The sheet names a statement by its closing month and pays it the next one; warn if the card days say otherwise.
+  // The sheet names a statement by its closing month and pays it the next one; warn if a card's rule says otherwise.
   for (const c of m.accounts.cards) {
-    const due = cashDateFor("2026-01-01", { kind: "tarjeta", closingDay: c.closingDay, dueDay: c.dueDay });
-    if (!due.startsWith("2026-02"))
-      review.push({ sheet: "mapping.json", cell: "-", reason: "Los días de cierre/vencimiento no pagan el resumen al mes siguiente", label: c.name, amountCents: null });
+    if (!statementDates(c, "2026-01").due.startsWith("2026-02"))
+      review.push({ sheet: "mapping.json", cell: "-", reason: "La regla de cierre no paga el resumen al mes siguiente", label: c.name, amountCents: null });
   }
   return { movements, series };
 }
@@ -337,16 +361,20 @@ function readEconomia(s: Sheet, year: number, m: Mapping, today: IsoDate, otherY
   }
   const labelCol = (monthCols[0]?.c ?? 1) - 1;
 
-  const apply = (rule: RowRule | undefined, label: string, r: number, c: number, y: number, value: number, date: IsoDate, note: string | null) => {
+  // Sign of money coming in: negative in the monthly matrix (it lowers the month's spending, like a refund),
+  // positive in the salary block's side columns. Refunds are negative everywhere.
+  const apply = (rule: RowRule | undefined, label: string, r: number, c: number, y: number, value: number, date: IsoDate, note: string | null, salaryBlock = false) => {
     const at = cellName(r, c), cents = toCents(value);
     const push = (reason: string) => review.push({ sheet: s.name, cell: at, reason, label, amountCents: cents });
+    if (m.ignoreCells?.includes(`${s.name}!${at}`)) return;
     if (!label) return push("Fila sin nombre");
     if (!rule) return push("Concepto sin mapear");
     if (rule.kind === "skip") return;
     if (rule.kind === "review") return push(rule.reason ?? "A revisar");
     if (covered(y)) return push(`Mes cubierto por la hoja de ${y}`);
-    const refund = rule.kind === "reintegro";
-    if (refund ? value > 0 : value < 0) return push(refund ? "Monto positivo en un reintegro" : "Monto negativo");
+    const negativeIn = rule.kind === "reintegro" || (rule.kind === "ingreso" && !salaryBlock);
+    if (rule.kind === "gasto" ? value < 0 : negativeIn ? value > 0 : value < 0)
+      return push(rule.kind === "gasto" ? "Monto negativo en un gasto" : `Signo inesperado en un ${rule.kind}`);
     concepts.push({ name: rule.concept, group: rule.group, kind: rule.kind });
     movements.push({
       kind: rule.kind === "gasto" ? "gasto" : "ingreso",
@@ -412,7 +440,7 @@ function readEconomia(s: Sheet, year: number, m: Mapping, today: IsoDate, otherY
     }
     for (const x of extras) {
       const v = num(get(s, r, x.c));
-      if (v !== null && v !== 0) apply(m.rows[x.label], x.label, r, x.c, y, v, date, null);
+      if (v !== null && v !== 0) apply(m.rows[x.label], x.label, r, x.c, y, v, date, null, true);
     }
   }
   return { movements, series, concepts };
@@ -462,10 +490,11 @@ export function toSql(res: ImportResult, m: Mapping): string {
   out.push(
     `INSERT OR IGNORE INTO concepts (name, group_id, kind) VALUES ${res.concepts.map((c) => `(${q(c.name)}, (SELECT id FROM groups WHERE name = ${q(c.group)}), ${q(c.kind)})`).join(", ")};`,
   );
-  out.push(`INSERT OR IGNORE INTO accounts (name, kind, bucket, currency) VALUES (${q(m.accounts.bank)}, 'banco', 'disponible', 'ARS');`);
+  const plain = [{ name: m.accounts.bank, kind: "banco", bucket: "disponible" }, ...(m.accounts.others ?? [])];
+  out.push(`INSERT OR IGNORE INTO accounts (name, kind, bucket, currency) VALUES ${plain.map((a) => `(${q(a.name)}, ${q(a.kind)}, ${q(a.bucket)}, 'ARS')`).join(", ")};`);
   for (const c of m.accounts.cards)
     out.push(
-      `INSERT OR IGNORE INTO accounts (name, kind, currency, closing_day, due_day, pays_from_account_id) VALUES (${q(c.name)}, 'tarjeta', 'ARS', ${c.closingDay}, ${c.dueDay}, (SELECT id FROM accounts WHERE name = ${q(m.accounts.bank)}));`,
+      `INSERT OR IGNORE INTO accounts (name, kind, currency, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (${q(c.name)}, 'tarjeta', 'ARS', ${c.closingDay}, ${q(c.closingWeekday)}, ${c.dueOffsetDays}, (SELECT id FROM accounts WHERE name = ${q(m.accounts.bank)}));`,
     );
   const cols = "kind, status, date, cash_date, account_id, concept_id, amount_cents, my_share_cents, currency, series_id, series_index, note, source";
   const row = (mv: ImportMovement, seriesId: string) =>

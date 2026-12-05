@@ -7,6 +7,7 @@ import { isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { patchRow, planMovement, type Kind } from "../../shared/movements";
 import * as schema from "../db/schema";
 import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series } from "../db/schema";
+import { loadOverrides } from "../cards";
 import { db, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 
@@ -132,7 +133,8 @@ export const movements = new Hono<AppEnv>()
     const data = await parseBody(c, create);
     const d = db(c);
     const account = await resolveRefs(d, data.kind, data, true);
-    const plan = planMovement(data, account, todayAR());
+    const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
+    const plan = planMovement(data, account, todayAR(), overrides);
 
     // D1 has no interactive transactions and a batch cannot feed one statement's RETURNING into the next,
     // so the series is inserted first and removed again if the rows fail.
@@ -200,9 +202,10 @@ export const movements = new Hono<AppEnv>()
       currency: account.currency,
     };
     // Rows that end up with the same values share one UPDATE, keeping the batch small (cuotas usually collapse to one).
+    const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
     const groups = new Map<string, { set: object; ids: number[] }>();
     for (const r of targets) {
-      const set = { ...common, ...patchRow(r, data, account, m.kind, row.seriesKind) };
+      const set = { ...common, ...patchRow(r, data, account, m.kind, row.seriesKind, overrides) };
       const key = JSON.stringify(set);
       const g = groups.get(key) ?? groups.set(key, { set, ids: [] }).get(key)!;
       g.ids.push(r.id);

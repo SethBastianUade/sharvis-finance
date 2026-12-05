@@ -43,17 +43,23 @@ export function monthRange(month: string): { from: IsoDate; to: IsoDate } {
   return { from: toIso(y, m, 1), to: toIso(y, m, daysInMonth(y, m)) };
 }
 
-/**
- * When a card purchase is paid: the statement closes on `closingDay` (a purchase on that day still enters it),
- * and it is due on the first `dueDay` after the close. Installment `index` (0 = first) is paid `index` months later.
- */
-export function cardDueDate(purchase: IsoDate, closingDay: number, dueDay: number, index = 0): IsoDate {
-  const [y, m, day] = parseIso(purchase);
-  const thisClose = toIso(y, m, Math.min(closingDay, daysInMonth(y, m)));
-  const close = day <= Math.min(closingDay, daysInMonth(y, m)) ? thisClose : addMonths(thisClose, 1, closingDay);
-  const sameMonthDue = addMonths(close, 0, dueDay);
-  const due = sameMonthDue > close ? sameMonthDue : addMonths(close, 1, dueDay);
-  return addMonths(due, index, dueDay);
+const DAY_MS = 86_400_000;
+const toDays = (d: IsoDate) => {
+  const [y, m, day] = parseIso(d);
+  return Date.UTC(y, m - 1, day) / DAY_MS;
+};
+
+/** `n` calendar days later (UTC math on the date only, so no timezone or DST shifts). */
+export function addDays(d: IsoDate, n: number): IsoDate {
+  return new Date((toDays(d) + n) * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 0 = Sunday … 6 = Saturday. */
+export const weekday = (d: IsoDate): number => (((toDays(d) + 4) % 7) + 7) % 7; // 1970-01-01 was a Thursday
+
+/** "YYYY-MM" `n` months later. */
+export function addMonth(month: string, n: number): string {
+  return addMonths(`${month}-01`, n).slice(0, 7);
 }
 
 /** Today in Argentina (UTC−3, no DST): the day "real" vs "previsto" is judged against. */
