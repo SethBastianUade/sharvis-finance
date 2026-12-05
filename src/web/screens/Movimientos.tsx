@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { addMonths } from "../../shared/dates";
+import { formatMoney } from "../../shared/money";
+import { api, errText, type Account, type Movement } from "../api";
+import { navigate } from "../router";
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Ajustes"]] as const;
+
+// Kept at module level so coming back from editing a row returns to the same month and filters.
+let state = { month: new Date().toISOString().slice(0, 7), kind: "", status: "", accountId: "", q: "" };
+
+const signed = (m: Movement) => (m.kind === "gasto" ? -m.amountCents : m.kind === "ingreso" ? m.amountCents : m.kind === "ajuste" ? m.amountCents : 0);
+
+function dayLabel(iso: string) {
+  const d = new Date(`${iso}T12:00:00`);
+  return d.toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
+}
+
+export function Movimientos() {
+  const [f, setF] = useState(state);
+  const [rows, setRows] = useState<Movement[] | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [error, setError] = useState("");
+  const set = (patch: Partial<typeof f>) => setF((s) => (state = { ...s, ...patch }));
+
+  useEffect(() => {
+    api<Account[]>("/accounts").then(setAccounts, () => {});
+  }, []);
+
+  useEffect(() => {
+    // Debounce the text search a little so each keystroke does not hit D1.
+    const t = setTimeout(() => {
+      const p = new URLSearchParams({ month: f.month });
+      for (const k of ["kind", "status", "accountId", "q"] as const) if (f[k]) p.set(k, f[k]);
+      api<Movement[]>(`/movements?${p}`).then(
+        (r) => (setRows(r), setError("")),
+        (e) => setError(errText(e)),
+      );
+    }, f.q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [f]);
+
+  const days = useMemo(() => {
+    const by = new Map<string, Movement[]>();
+    for (const m of rows ?? []) by.set(m.date, [...(by.get(m.date) ?? []), m]);
+    return [...by.entries()].sort(([a], [b]) => b.localeCompare(a));
+  }, [rows]);
+
+  // Totals in ARS only; USD rows are listed but not mixed into the sums.
+  const ars = (rows ?? []).filter((m) => m.currency === "ARS");
+  const income = ars.filter((m) => m.kind === "ingreso").reduce((a, m) => a + m.amountCents, 0);
+  const spent = ars.filter((m) => m.kind === "gasto").reduce((a, m) => a + (m.myShareCents ?? m.amountCents), 0);
+
+  const [y, mo] = f.month.split("-").map(Number) as [number, number];
+  const shift = (n: number) => set({ month: addMonths(`${f.month}-01`, n).slice(0, 7) });
+
+  return (
+    <main class="screen">
+      <div class="top">
+        <h1>Movimientos</h1>
+        <div style={{ display: "flex", alignItems: "center" }}>
+          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
+          </button>
+          <span style={{ fontSize: 14, fontWeight: 500, minWidth: 64, textAlign: "center", textTransform: "capitalize" }} aria-live="polite">
+            {MONTHS[mo - 1]} {y}
+          </span>
+          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <label class="sr-only" for="buscar">Buscar</label>
+      <input id="buscar" class="input" style={{ marginTop: 12, height: 44 }} placeholder="Buscar concepto o nota" value={f.q} onInput={(e) => set({ q: e.currentTarget.value })} />
+
+      <div class="chips" role="group" aria-label="Tipo">
+        {KINDS.map(([v, l]) => (
+          <button key={v} class="chip" aria-pressed={f.kind === v} onClick={() => set({ kind: v })}>{l}</button>
+        ))}
+      </div>
+      <div class="row" style={{ marginTop: 8 }}>
+        <label>
+          <span class="sr-only">Estado</span>
+          <select class="input" style={{ height: 40 }} value={f.status} onChange={(e) => set({ status: e.currentTarget.value })}>
+            <option value="">Real y previsto</option>
+            <option value="real">Solo real</option>
+            <option value="previsto">Solo previsto</option>
+          </select>
+        </label>
+        <label>
+          <span class="sr-only">Cuenta</span>
+          <select class="input" style={{ height: 40 }} value={f.accountId} onChange={(e) => set({ accountId: e.currentTarget.value })}>
+            <option value="">Todas las cuentas</option>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div class="totals">
+        <div><span class="muted">Ingresos</span><strong class="pos">{formatMoney(income)}</strong></div>
+        <div><span class="muted">Gastos (mi parte)</span><strong class="neg">{formatMoney(spent)}</strong></div>
+      </div>
+
+      {error && <p class="error" role="alert">{error}</p>}
+      {rows && rows.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>No hay movimientos en este mes.</p>}
+
+      {days.map(([day, items]) => (
+        <section class="day" key={day}>
+          <h2>{dayLabel(day)}</h2>
+          <ul class="list">
+            {items.map((m) => {
+              const title = m.kind === "transfer" ? `${m.accountName} → ${m.toAccountName}` : m.conceptName ?? (m.kind === "ajuste" ? "Ajuste" : "—");
+              const v = signed(m);
+              return (
+                <li key={m.id}>
+                  <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
+                    <span class="avatar" aria-hidden="true">{title.charAt(0).toUpperCase()}</span>
+                    <span class="grow">
+                      <span class="title">{title}</span>
+                      <span class="sub">{m.kind === "transfer" ? "Entre cuentas" : m.accountName}{m.note ? ` · ${m.note}` : ""}</span>
+                    </span>
+                    <span class="money">
+                      <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
+                        {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
+                      </span>
+                      {m.status === "previsto" && <span class="badge gray">previsto</span>}
+                      {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
+                        : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+    </main>
+  );
+}

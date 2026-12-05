@@ -12,12 +12,14 @@
     "cf-typegen": "wrangler types",
     "db:generate": "drizzle-kit generate",
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
-    "db:migrate:remote": "wrangler d1 migrations apply DB --remote"
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "set-password": "node scripts/set-password.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
-    "preact": "11.3.0"
+    "preact": "11.3.0",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",

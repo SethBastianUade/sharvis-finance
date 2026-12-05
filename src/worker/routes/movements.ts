@@ -1,0 +1,236 @@
+import { and, desc, eq, gte, inArray, like, lte, or, sql, type SQL } from "drizzle-orm";
+import type { DrizzleD1Database } from "drizzle-orm/d1";
+import { alias } from "drizzle-orm/sqlite-core";
+import { Hono } from "hono";
+import { z } from "zod";
+import { isIsoDate, monthRange, todayAR } from "../../shared/dates";
+import { patchRow, planMovement, type Kind } from "../../shared/movements";
+import * as schema from "../db/schema";
+import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series } from "../db/schema";
+import { db, type AppEnv } from "../env";
+import { fail, idParam, parseBody } from "../http";
+
+type Db = DrizzleD1Database<typeof schema>;
+
+const iso = z.string().refine(isIsoDate, "Fecha inválida (AAAA-MM-DD)");
+const id = z.number().int().positive();
+const share = z
+  .object({ mode: z.enum(["pct", "amount"]), value: z.number().min(0) })
+  .refine((s) => (s.mode === "pct" ? s.value <= 100 : Number.isInteger(s.value)), "Mi parte: porcentaje 0–100 o monto en centavos");
+const amount = z.number().int().refine((n) => n !== 0, "El monto no puede ser cero");
+
+const create = z.object({
+  kind: z.enum(MOVEMENT_KINDS),
+  status: z.enum(MOVEMENT_STATUSES).default("real"),
+  date: iso,
+  accountId: id,
+  toAccountId: id.nullish(),
+  conceptId: id.nullish(),
+  amountCents: amount,
+  share: share.optional(),
+  installments: z.number().int().min(1).max(60).optional(),
+  repeat: z.object({ mode: z.enum(["none", "monthly", "months"]), months: z.number().int().min(1).max(120).optional() }).optional(),
+  note: z.string().trim().max(500).nullish(),
+});
+
+const patch = z.object({
+  status: z.enum(MOVEMENT_STATUSES).optional(),
+  date: iso.optional(),
+  accountId: id.optional(),
+  toAccountId: id.nullish(),
+  conceptId: id.nullish(),
+  amountCents: amount.optional(),
+  share: share.optional(),
+  note: z.string().trim().max(500).nullish(),
+});
+
+const listQuery = z.object({
+  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mes inválido (AAAA-MM)").optional(),
+  from: iso.optional(),
+  to: iso.optional(),
+  kind: z.enum(MOVEMENT_KINDS).optional(),
+  status: z.enum(MOVEMENT_STATUSES).optional(),
+  accountId: z.coerce.number().int().positive().optional(),
+  q: z.string().trim().max(100).optional(),
+});
+
+const scopeOf = (v: string | undefined) => {
+  if (v === undefined || v === "one" || v === "future") return v ?? "one";
+  throw fail(400, "scope debe ser one o future");
+};
+
+/** Checks the accounts and concept a movement points to and returns its account. */
+async function resolveRefs(
+  d: Db,
+  kind: Kind,
+  refs: { accountId: number; toAccountId?: number | null; conceptId?: number | null },
+  requireActive: boolean,
+) {
+  const ids = [refs.accountId, ...(kind === "transfer" && refs.toAccountId ? [refs.toAccountId] : [])];
+  const found = await d.select().from(accounts).where(inArray(accounts.id, ids));
+  const account = found.find((a) => a.id === refs.accountId);
+  if (!account) throw fail(400, "Cuenta inexistente");
+  if (requireActive && !account.active) throw fail(400, "La cuenta está desactivada");
+  if ((kind === "transfer" || kind === "ajuste") && account.kind === "tarjeta") {
+    throw fail(400, "Las transferencias y ajustes no van sobre una tarjeta");
+  }
+  if (kind === "transfer") {
+    const to = found.find((a) => a.id === refs.toAccountId);
+    if (!to || to.id === account.id) throw fail(400, "Elegí una cuenta destino distinta de la de origen");
+    // Card purchases already leave the paying account on the due date, so paying the statement again would count twice.
+    if (to.kind === "tarjeta") throw fail(400, "El pago de la tarjeta no se carga: sus gastos ya salen de la cuenta de pago al vencimiento");
+    // shortcut: one amount per movement, so no ARS↔USD transfers; add a second amount when exchange is needed.
+    if (to.currency !== account.currency) throw fail(400, "Las transferencias entre monedas distintas todavía no están soportadas");
+  }
+  if (kind === "gasto" || kind === "ingreso") {
+    const concept = refs.conceptId ? await d.select().from(concepts).where(eq(concepts.id, refs.conceptId)).get() : undefined;
+    if (!concept) throw fail(400, "Elegí un concepto");
+    const ok = kind === "gasto" ? concept.kind === "gasto" : concept.kind !== "gasto";
+    if (!ok) throw fail(400, kind === "gasto" ? "Ese concepto no es de gasto" : "Ese concepto no es de ingreso ni reintegro");
+  }
+  return account;
+}
+
+/** D1 caps a query at 100 bound parameters; a movement row binds 14, so 6 rows per INSERT leaves margin. */
+const chunk = <T>(xs: T[], n = 6) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+
+const toAcc = alias(accounts, "to_acc");
+
+export const movements = new Hono<AppEnv>()
+  .get("/", async (c) => {
+    const r = listQuery.safeParse(c.req.query());
+    if (!r.success) throw fail(400, r.error.issues.map((i) => i.message).join("; "));
+    const f = r.data;
+    const range = f.month ? monthRange(f.month) : f.from || f.to ? { from: f.from, to: f.to } : monthRange(todayAR().slice(0, 7));
+    const where: (SQL | undefined)[] = [
+      range.from ? gte(t.date, range.from) : undefined,
+      range.to ? lte(t.date, range.to) : undefined,
+      f.kind ? eq(t.kind, f.kind) : undefined,
+      f.status ? eq(t.status, f.status) : undefined,
+      f.accountId ? or(eq(t.accountId, f.accountId), eq(t.toAccountId, f.accountId)) : undefined,
+      f.q ? or(like(t.note, `%${f.q}%`), like(concepts.name, `%${f.q}%`)) : undefined,
+    ];
+    const rows = await db(c)
+      .select({
+        id: t.id, kind: t.kind, status: t.status, date: t.date, cashDate: t.cashDate,
+        accountId: t.accountId, accountName: accounts.name, toAccountId: t.toAccountId, toAccountName: toAcc.name,
+        conceptId: t.conceptId, conceptName: concepts.name, amountCents: t.amountCents, myShareCents: t.myShareCents,
+        currency: t.currency, seriesId: t.seriesId, seriesIndex: t.seriesIndex, seriesTotal: series.total, seriesKind: series.kind,
+        note: t.note, source: t.source,
+      })
+      .from(t)
+      .innerJoin(accounts, eq(accounts.id, t.accountId))
+      .leftJoin(toAcc, eq(toAcc.id, t.toAccountId))
+      .leftJoin(concepts, eq(concepts.id, t.conceptId))
+      .leftJoin(series, eq(series.id, t.seriesId))
+      .where(and(...where))
+      .orderBy(desc(t.date), desc(t.id));
+    return c.json(rows);
+  })
+
+  .post("/", async (c) => {
+    const data = await parseBody(c, create);
+    const d = db(c);
+    const account = await resolveRefs(d, data.kind, data, true);
+    const plan = planMovement(data, account, todayAR());
+
+    // D1 has no interactive transactions and a batch cannot feed one statement's RETURNING into the next,
+    // so the series is inserted first and removed again if the rows fail.
+    let seriesId: number | null = null;
+    if (plan.series) [{ id: seriesId }] = (await d.insert(series).values(plan.series).returning({ id: series.id })) as [{ id: number }];
+
+    const values = plan.rows.map((r) => ({
+      kind: data.kind,
+      status: r.status,
+      date: r.date,
+      cashDate: r.cashDate,
+      accountId: account.id,
+      toAccountId: data.kind === "transfer" ? data.toAccountId! : null,
+      conceptId: data.kind === "gasto" || data.kind === "ingreso" ? data.conceptId! : null,
+      amountCents: r.amountCents,
+      myShareCents: r.myShareCents,
+      currency: account.currency,
+      seriesId,
+      seriesIndex: r.seriesIndex,
+      note: data.note ?? null,
+      source: "manual" as const,
+    }));
+    try {
+      const inserts = chunk(values).map((v) => d.insert(t).values(v).returning({ id: t.id }));
+      const results = await d.batch(inserts as [(typeof inserts)[0], ...typeof inserts]);
+      return c.json({ ids: results.flat().map((r) => r.id) }, 201);
+    } catch (e) {
+      if (seriesId !== null) await d.delete(series).where(eq(series.id, seriesId));
+      throw e;
+    }
+  })
+
+  .patch("/:id", async (c) => {
+    const movementId = idParam(c);
+    const scope = scopeOf(c.req.query("scope"));
+    const data = await parseBody(c, patch);
+    const d = db(c);
+    const row = await d
+      .select({ m: t, seriesKind: series.kind })
+      .from(t)
+      .leftJoin(series, eq(series.id, t.seriesId))
+      .where(eq(t.id, movementId))
+      .get();
+    if (!row) throw fail(404, "Movimiento inexistente");
+    const m = row.m;
+    const future = scope === "future" && m.seriesId !== null;
+    if (future && data.date) throw fail(400, "La fecha se cambia de a un movimiento (scope=one)");
+
+    const refs = {
+      accountId: data.accountId ?? m.accountId,
+      toAccountId: "toAccountId" in data ? data.toAccountId : m.toAccountId,
+      conceptId: "conceptId" in data ? data.conceptId : m.conceptId,
+    };
+    const account = await resolveRefs(d, m.kind, refs, data.accountId !== undefined);
+
+    const targets = future
+      ? await d.select().from(t).where(and(eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)))
+      : [m];
+    const common = {
+      ...(data.status && { status: data.status }),
+      ...("note" in data && { note: data.note ?? null }),
+      accountId: account.id,
+      toAccountId: m.kind === "transfer" ? refs.toAccountId! : null,
+      conceptId: m.kind === "gasto" || m.kind === "ingreso" ? refs.conceptId! : null,
+      currency: account.currency,
+    };
+    // Rows that end up with the same values share one UPDATE, keeping the batch small (cuotas usually collapse to one).
+    const groups = new Map<string, { set: object; ids: number[] }>();
+    for (const r of targets) {
+      const set = { ...common, ...patchRow(r, data, account, m.kind, row.seriesKind) };
+      const key = JSON.stringify(set);
+      const g = groups.get(key) ?? groups.set(key, { set, ids: [] }).get(key)!;
+      g.ids.push(r.id);
+    }
+    const updates = [...groups.values()].map((g) => d.update(t).set(g.set).where(inArray(t.id, g.ids)));
+    await d.batch(updates as [(typeof updates)[0], ...typeof updates]);
+    return c.json({ updated: targets.length });
+  })
+
+  .delete("/:id", async (c) => {
+    const movementId = idParam(c);
+    const scope = scopeOf(c.req.query("scope"));
+    const d = db(c);
+    const m = await d.select().from(t).where(eq(t.id, movementId)).get();
+    if (!m) throw fail(404, "Movimiento inexistente");
+    const future = scope === "future" && m.seriesId !== null;
+    const del = d
+      .delete(t)
+      .where(future ? and(eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)) : eq(t.id, movementId))
+      .returning({ id: t.id });
+    if (m.seriesId === null) return c.json({ deleted: (await del).length });
+
+    const sid = m.seriesId;
+    const [deleted] = await d.batch([
+      del,
+      // Cutting a series from here on also ends it, so an endless repetition stops being projected.
+      ...(future ? [d.update(series).set({ total: m.seriesIndex! - 1 }).where(eq(series.id, sid))] : []),
+      d.delete(series).where(and(eq(series.id, sid), sql`NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.seriesId} = ${sid})`)),
+    ]);
+    return c.json({ deleted: deleted.length });
+  });

@@ -22,3 +22,4 @@ import/out/
 
 # local tooling config (absolute paths)
 .claude/
+!.dev.vars.example

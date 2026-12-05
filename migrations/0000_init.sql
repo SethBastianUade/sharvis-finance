@@ -11,7 +11,7 @@ CREATE TABLE `accounts` (
 	`created_at` text DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')) NOT NULL,
 	FOREIGN KEY (`pays_from_account_id`) REFERENCES `accounts`(`id`) ON UPDATE no action ON DELETE no action,
 	CONSTRAINT "accounts_card_shape" CHECK(("accounts"."kind" = 'tarjeta' AND "accounts"."bucket" IS NULL AND "accounts"."closing_day" IS NOT NULL AND "accounts"."due_day" IS NOT NULL
-            AND "accounts"."closing_day" BETWEEN 1 AND 31 AND "accounts"."due_day" BETWEEN 1 AND 31)
+            AND "accounts"."pays_from_account_id" IS NOT NULL AND "accounts"."closing_day" BETWEEN 1 AND 31 AND "accounts"."due_day" BETWEEN 1 AND 31)
        OR ("accounts"."kind" <> 'tarjeta' AND "accounts"."bucket" IS NOT NULL AND "accounts"."closing_day" IS NULL AND "accounts"."due_day" IS NULL AND "accounts"."pays_from_account_id" IS NULL))
 );
 --> statement-breakpoint

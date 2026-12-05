@@ -44,7 +44,7 @@ export const accounts = sqliteTable(
     check(
       "accounts_card_shape",
       sql`(${t.kind} = 'tarjeta' AND ${t.bucket} IS NULL AND ${t.closingDay} IS NOT NULL AND ${t.dueDay} IS NOT NULL
-            AND ${t.closingDay} BETWEEN 1 AND 31 AND ${t.dueDay} BETWEEN 1 AND 31)
+            AND ${t.paysFromAccountId} IS NOT NULL AND ${t.closingDay} BETWEEN 1 AND 31 AND ${t.dueDay} BETWEEN 1 AND 31)
        OR (${t.kind} <> 'tarjeta' AND ${t.bucket} IS NOT NULL AND ${t.closingDay} IS NULL AND ${t.dueDay} IS NULL AND ${t.paysFromAccountId} IS NULL)`,
     ),
   ],

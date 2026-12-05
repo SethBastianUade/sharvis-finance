@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "e87f725f-c4a0-46f1-bd91-e9175d0d86d2",
+  "id": "9a0feee6-19bc-45af-897d-46c214fd5f16",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "accounts": {
@@ -110,7 +110,7 @@
       "checkConstraints": {
         "accounts_card_shape": {
           "name": "accounts_card_shape",
-          "value": "(\"accounts\".\"kind\" = 'tarjeta' AND \"accounts\".\"bucket\" IS NULL AND \"accounts\".\"closing_day\" IS NOT NULL AND \"accounts\".\"due_day\" IS NOT NULL\n            AND \"accounts\".\"closing_day\" BETWEEN 1 AND 31 AND \"accounts\".\"due_day\" BETWEEN 1 AND 31)\n       OR (\"accounts\".\"kind\" <> 'tarjeta' AND \"accounts\".\"bucket\" IS NOT NULL AND \"accounts\".\"closing_day\" IS NULL AND \"accounts\".\"due_day\" IS NULL AND \"accounts\".\"pays_from_account_id\" IS NULL)"
+          "value": "(\"accounts\".\"kind\" = 'tarjeta' AND \"accounts\".\"bucket\" IS NULL AND \"accounts\".\"closing_day\" IS NOT NULL AND \"accounts\".\"due_day\" IS NOT NULL\n            AND \"accounts\".\"pays_from_account_id\" IS NOT NULL AND \"accounts\".\"closing_day\" BETWEEN 1 AND 31 AND \"accounts\".\"due_day\" BETWEEN 1 AND 31)\n       OR (\"accounts\".\"kind\" <> 'tarjeta' AND \"accounts\".\"bucket\" IS NOT NULL AND \"accounts\".\"closing_day\" IS NULL AND \"accounts\".\"due_day\" IS NULL AND \"accounts\".\"pays_from_account_id\" IS NULL)"
         }
       }
     },
