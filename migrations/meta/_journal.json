@@ -29,6 +29,13 @@
       "when": 1796502505423,
       "tag": "0003_series_skips",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796512722757,
+      "tag": "0004_multi_tenant",
+      "breakpoints": true
     }
   ]
 }

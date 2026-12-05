@@ -25,21 +25,28 @@ auth.post("/login", async (c) => {
   const ip = c.req.header("cf-connecting-ip") ?? "local";
   const since = isoIn(-FAIL_WINDOW_MIN * 60_000);
 
-  // Single-user app: count failures from any IP, so rotating IPs does not buy more guesses.
+  // Failures are counted per email and per IP: guessing one account's password is capped, and so is one client
+  // trying many accounts, while a tester's typos never lock the owner out.
+  const email = parsed.data.email;
   const fails = await d
-    .select({ n: sql<number>`count(*)` })
+    .select({
+      byEmail: sql<number>`coalesce(sum(${loginAttempts.email} = ${email}), 0)`,
+      byIp: sql<number>`coalesce(sum(${loginAttempts.ip} = ${ip}), 0)`,
+    })
     .from(loginAttempts)
     .where(and(eq(loginAttempts.success, false), gte(loginAttempts.attemptedAt, since)))
     .get();
-  if ((fails?.n ?? 0) >= MAX_FAILS) return c.json({ error: `Demasiados intentos. Probá en ${FAIL_WINDOW_MIN} minutos.` }, 429);
+  if (Math.max(fails?.byEmail ?? 0, fails?.byIp ?? 0) >= MAX_FAILS) {
+    return c.json({ error: `Demasiados intentos. Probá en ${FAIL_WINDOW_MIN} minutos.` }, 429);
+  }
 
-  const user = await d.select().from(users).where(eq(users.email, parsed.data.email)).get();
+  const user = await d.select().from(users).where(eq(users.email, email)).get();
   // Hash even when the email is unknown, so response time does not reveal which emails exist.
   const ok = user
     ? await verifyPassword(parsed.data.password, user, c.env.AUTH_PEPPER)
     : (await hashPassword(parsed.data.password, "AAAAAAAAAAAAAAAAAAAAAA==", PBKDF2_ITERATIONS, c.env.AUTH_PEPPER), false);
   if (!ok || !user) {
-    await d.insert(loginAttempts).values({ ip, success: false });
+    await d.insert(loginAttempts).values({ ip, email, success: false });
     return c.json({ error: "Email o contraseña incorrectos" }, 401);
   }
 
@@ -51,7 +58,7 @@ auth.post("/login", async (c) => {
       expiresAt: isoIn(SESSION_DAYS * DAY),
       userAgent: c.req.header("user-agent")?.slice(0, 200) ?? null,
     }),
-    d.insert(loginAttempts).values({ ip, success: true }),
+    d.insert(loginAttempts).values({ ip, email, success: true }),
     // Housekeeping so these tables never grow: expired sessions and attempts older than a day.
     d.delete(sessions).where(lt(sessions.expiresAt, isoIn(0))),
     d.delete(loginAttempts).where(lt(loginAttempts.attemptedAt, isoIn(-DAY))),

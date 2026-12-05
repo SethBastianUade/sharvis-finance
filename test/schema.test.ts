@@ -3,28 +3,61 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it } from "vitest";
 
 // Applies the real migrations to an in-memory SQLite (same engine as D1) and checks the CHECK constraints.
+const MIGRATIONS = readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort();
+function apply(db: DatabaseSync, files: string[]) {
+  for (const file of files) for (const stmt of readFileSync(`migrations/${file}`, "utf8").split("--> statement-breakpoint")) db.exec(stmt);
+}
 function migratedDb() {
   const db = new DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
-  for (const file of readdirSync("migrations").filter((f) => f.endsWith(".sql")).sort()) {
-    for (const stmt of readFileSync(`migrations/${file}`, "utf8").split("--> statement-breakpoint")) db.exec(stmt);
-  }
+  apply(db, MIGRATIONS);
   return db;
 }
+
+describe("multi-tenant migration (0004)", () => {
+  it("gives every existing row to the first user and refuses rows without an owner afterwards", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const at = MIGRATIONS.indexOf("0004_multi_tenant.sql");
+    apply(db, MIGRATIONS.slice(0, at));
+    db.exec(`
+      INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (7, 'owner@x.test', 'h', 's', 1), (9, 'other@x.test', 'h', 's', 1);
+      INSERT INTO accounts (id, name, kind, bucket) VALUES (1, 'Banco', 'banco', 'disponible');
+      INSERT INTO accounts (id, name, kind, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (2, 'Visa', 'tarjeta', 30, 4, 8, 1);
+      INSERT INTO card_statements VALUES (2, '2026-12', '2026-12-31', '2027-01-08');
+      INSERT INTO groups (id, name) VALUES (1, 'Comida');
+      INSERT INTO concepts (id, name, group_id, kind) VALUES (1, 'Super', 1, 'gasto');
+      INSERT INTO series (id, kind, total) VALUES (1, 'repeticion', NULL);
+      INSERT INTO movements (kind, date, cash_date, account_id, concept_id, amount_cents, my_share_cents, series_id, series_index)
+        VALUES ('gasto', '2026-12-01', '2026-12-01', 1, 1, 100, 100, 1, 1);
+      INSERT INTO series_skips (series_id, series_index) VALUES (1, 2);
+    `);
+    apply(db, MIGRATIONS.slice(at));
+    for (const table of ["accounts", "card_statements", "groups", "concepts", "series", "movements", "series_skips"]) {
+      expect(db.prepare(`SELECT DISTINCT user_id AS u FROM ${table}`).all(), table).toEqual([{ u: 7 }]);
+    }
+    expect(() => db.exec("INSERT INTO groups (name) VALUES ('Sin dueño')")).toThrow(/user_id required/);
+    expect(() => db.exec("UPDATE accounts SET user_id = NULL WHERE id = 1")).toThrow(/user_id required/);
+    // Names are unique per user now, not globally.
+    expect(() => db.exec("INSERT INTO groups (user_id, name) VALUES (9, 'Comida')")).not.toThrow();
+    expect(() => db.exec("INSERT INTO groups (user_id, name) VALUES (7, 'Comida')")).toThrow(/UNIQUE/);
+  });
+});
 
 describe("schema constraints", () => {
   let db: DatabaseSync;
   beforeEach(() => {
     db = migratedDb();
     db.exec(`
-      INSERT INTO accounts (id, name, kind, bucket) VALUES (1, 'Banco', 'banco', 'disponible'), (2, 'Broker', 'broker', 'invertido');
-      INSERT INTO accounts (id, name, kind, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (3, 'Visa', 'tarjeta', 30, 4, 8, 1);
-      INSERT INTO groups (id, name) VALUES (1, 'Comida');
-      INSERT INTO concepts (id, name, group_id, kind) VALUES (1, 'Supermercado', 1, 'gasto');
+      INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (1, 'u@x.test', 'h', 's', 1);
+      INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Banco', 'banco', 'disponible'), (2, 1, 'Broker', 'broker', 'invertido');
+      INSERT INTO accounts (id, user_id, name, kind, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (3, 1, 'Visa', 'tarjeta', 30, 4, 8, 1);
+      INSERT INTO groups (id, user_id, name) VALUES (1, 1, 'Comida');
+      INSERT INTO concepts (id, user_id, name, group_id, kind) VALUES (1, 1, 'Supermercado', 1, 'gasto');
     `);
   });
 
-  const insert = (cols: string, vals: string) => () => db.exec(`INSERT INTO movements (${cols}) VALUES (${vals})`);
+  const insert = (cols: string, vals: string) => () => db.exec(`INSERT INTO movements (user_id, ${cols}) VALUES (1, ${vals})`);
   const base = "kind, date, cash_date, account_id, amount_cents";
 
   it("accepts a valid expense, shared expense, transfer and signed adjustment", () => {
@@ -34,13 +67,13 @@ describe("schema constraints", () => {
   });
 
   it("rejects a card without closing/due days and a bank with a bucketless shape", () => {
-    expect(() => db.exec("INSERT INTO accounts (name, kind) VALUES ('Amex', 'tarjeta')")).toThrow(/CHECK/);
-    expect(() => db.exec("INSERT INTO accounts (name, kind) VALUES ('Efectivo', 'efectivo')")).toThrow(/CHECK/);
+    expect(() => db.exec("INSERT INTO accounts (user_id, name, kind) VALUES (1, 'Amex', 'tarjeta')")).toThrow(/CHECK/);
+    expect(() => db.exec("INSERT INTO accounts (user_id, name, kind) VALUES (1, 'Efectivo', 'efectivo')")).toThrow(/CHECK/);
   });
 
   it("rejects a corrected card statement due before it closes", () => {
-    expect(() => db.exec("INSERT INTO card_statements VALUES (3, '2026-12', '2026-12-31', '2027-01-08')")).not.toThrow();
-    expect(() => db.exec("INSERT INTO card_statements VALUES (3, '2027-01', '2027-01-28', '2027-01-28')")).toThrow(/CHECK/);
+    expect(() => db.exec("INSERT INTO card_statements (account_id, month, closing_date, due_date, user_id) VALUES (3, '2026-12', '2026-12-31', '2027-01-08', 1)")).not.toThrow();
+    expect(() => db.exec("INSERT INTO card_statements (account_id, month, closing_date, due_date, user_id) VALUES (3, '2027-01', '2027-01-28', '2027-01-28', 1)")).toThrow(/CHECK/);
   });
 
   it("rejects an expense whose share exceeds the amount or is missing", () => {

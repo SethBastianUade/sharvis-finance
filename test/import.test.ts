@@ -142,6 +142,6 @@ describe("card sheets", () => {
     const sql = toSql({ ...res, movements: [...res.movements, { ...res.movements[0]!, note: "O'Brien", series: undefined }] }, mapping);
     expect(sql.indexOf("DELETE FROM movements WHERE source = 'import'")).toBeLessThan(sql.indexOf("INSERT"));
     expect(sql).toContain("'O''Brien'");
-    expect(sql).toMatch(/INSERT INTO series \(kind, total\) VALUES \('cuotas', 3\);\nINSERT INTO movements [^;]*\(SELECT max\(id\) FROM series\), 1,/);
+    expect(sql).toMatch(/INSERT INTO series \(user_id, kind, total\) VALUES \(\(SELECT min\(id\) FROM users\), 'cuotas', 3\);\nINSERT INTO movements [^;]*\(SELECT max\(id\) FROM series WHERE user_id = \(SELECT min\(id\) FROM users\)\), 1,/);
   });
 });

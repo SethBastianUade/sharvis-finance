@@ -1,6 +1,6 @@
 # Sharvis Finance
 
-App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyección ajustada por inflación), mobile-first, para un solo usuario.
+App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyección ajustada por inflación), mobile-first, multiusuario (cada usuario ve solo sus datos).
 
 **Stack:** Cloudflare Workers (plan gratuito) · Hono · D1 (SQLite) · Drizzle ORM + drizzle-kit · Preact + Vite (servido como Workers Static Assets) · Vitest.
 
@@ -40,14 +40,18 @@ npm run typecheck
 npm run cf-typegen         # regenera worker-configuration.d.ts si cambia wrangler.jsonc
 ```
 
-## Usuario y contraseña
+## Usuarios
 
-No hay registro ni "olvidé mi contraseña": el único usuario se crea (o se le cambia la contraseña) desde la terminal. El script pide la contraseña sin mostrarla (mínimo 12 caracteres), la hashea con el mismo código que usa el Worker y borra las sesiones abiertas de ese usuario.
+La app es multiusuario: cada usuario ve solo sus cuentas, movimientos y configuración. No hay registro ni "olvidé mi contraseña": los usuarios se crean (o se les cambia la contraseña) desde la terminal. El script hashea la contraseña con el mismo código que usa el Worker y borra las sesiones abiertas de ese usuario.
 
 ```bash
-npm run set-password -- vos@ejemplo.com             # D1 local, toma AUTH_PEPPER de .dev.vars
+npm run set-password -- vos@ejemplo.com                     # D1 local, toma AUTH_PEPPER de .dev.vars; pide la contraseña sin mostrarla (mín. 12)
 AUTH_PEPPER=... npm run set-password -- vos@ejemplo.com --remote   # D1 de Cloudflare, mismo pepper que el secret
+AUTH_PEPPER=... npm run set-password -- otro@ejemplo.com --remote --random   # genera una contraseña fuerte y la muestra una vez
 ```
+
+- **Usuario nuevo con plantilla:** si el email no existía, arranca con grupos y conceptos típicos sin montos (Vivienda, Servicios, Supermercado, Transporte, Salud, Educación, Ocio, Compras, Sueldo, Reintegros…) y una cuenta Efectivo ([`scripts/lib/template.ts`](scripts/lib/template.ts)). Cada parte se inserta solo si el usuario no tiene ninguna, así que volver a correr el script sobre un usuario existente solo cambia la contraseña.
+- **`--random`:** 24 caracteres al azar (unos 144 bits), para dar acceso a alguien que prueba la app.
 
 `AUTH_PEPPER` es un secreto que se suma a cada contraseña antes de hashearla: si se filtrara la base, los hashes no sirven sin él. En local vive en `.dev.vars` (en `.gitignore`); en Cloudflare es un secret del Worker (ver [Deploy](#deploy)).
 
@@ -115,7 +119,7 @@ Un script local lee la planilla con SheetJS y genera un `.sql` que después se a
 ```bash
 # 1. Dejá la planilla (.xlsx) en la raíz del proyecto
 cp import/mapping.example.json import/mapping.json   # y completalo con tus hojas, filas y tarjetas
-npm run import                                       # o: npm run import -- otra-planilla.xlsx
+npm run import                                       # o: npm run import -- otra-planilla.xlsx --email dueño@ejemplo.com
 # 2. Revisá import/out/review.md (filas no importadas y conciliación de cada resumen)
 node node_modules/wrangler/bin/wrangler.js d1 execute DB --local --file import/out/import.sql
 # 3. Cuando se vea bien en la app local, lo mismo con --remote (etapa f)
@@ -128,7 +132,8 @@ Qué hace:
 - **Cuentas:** `accounts.bank` recibe las filas que no son de tarjeta y paga las tarjetas; `accounts.others` se crean vacías (billeteras, broker…). Cada tarjeta lleva su regla de cierre (`closingDay`, `closingWeekday`, `dueOffsetDays`), la misma que en Ajustes. `ignoreCells` (`"Hoja!A1"`) deja afuera celdas puntuales sin mandarlas a revisar.
 - **Hojas de tarjeta** (patrón `sheets.cards`): cada bloque es un resumen. Su mes sale de los títulos (los años escritos a mano se usan solo como ancla), la tarjeta de la etiqueta del TOTAL, y los bloques cuyo título incluye `card.thirdPartyTitle` son compras de terceros: salen por el total pero "mi parte" es 0 (con `card.thirdPartyCard` se fuerza la tarjeta si la etiqueta del bloque no es la real). Las cuotas de una misma compra se agrupan en una serie: la posición de cada cuota es la cantidad de resúmenes desde el primero, así que un contador que la planilla no avanzó queda igual en orden, y lo que pasa del total de cuotas se descarta y va a revisar. Cada cuota se paga en el vencimiento del resumen en el que está copiada. Las fechas de compra de la planilla no son confiables, así que la compra queda fechada dentro de su primer resumen: el día después del cierre anterior, o el 1 del mes si ese cierre cayó antes.
 - **Un resumen repetido** en dos hojas se toma de la hoja del año en que se paga, que es la que suman las hojas mensuales.
-- **Idempotente:** el SQL empieza borrando todo lo que tenga `source='import'` (y las series que quedan vacías), así que se puede regenerar y aplicar las veces que haga falta. Cuentas, grupos y conceptos se crean con `INSERT OR IGNORE` por nombre, así que reusa los que ya existan.
+- **De un usuario:** todo lo importado queda a nombre del usuario de `--email` (sin `--email`, del primer usuario, el dueño de la app). El usuario tiene que existir antes de aplicar el SQL.
+- **Idempotente:** el SQL empieza borrando lo que ese usuario tenga con `source='import'` (y sus series que quedan vacías), así que se puede regenerar y aplicar las veces que haga falta. Cuentas, grupos y conceptos se crean con `INSERT OR IGNORE` por nombre dentro del usuario, así que reusa los que ya existan.
 - **No importa saldos de apertura:** los cargás a mano desde la app.
 - **El concepto del sueldo** (`salary.concept`) queda marcado con "cuenta el mes siguiente" (ver Resumen y proyección).
 
@@ -222,9 +227,10 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
 - **Ocurrencias virtuales en lugar de filas pregeneradas.** En una app Spring lo habitual sería un job que crea las filas de los próximos meses. Acá no: una serie sin fin no tiene "próximos meses" finitos, cada fila pregenerada gasta del cupo de 100.000 filas escritas por día de D1, y cuando cambia el monto (te aumentan el alquiler) habría que buscar y reescribir todas las filas futuras. Con ocurrencias virtuales solo se escribe lo que pasó de verdad; lo que viene se calcula en cada lectura a partir de la última fila confirmada, así que un monto corregido ya se refleja en todos los meses siguientes.
 - **Cron Triggers en lugar de `@Scheduled`.** En Spring, `@Scheduled(cron = …)` corre dentro de la JVM que ya está levantada. Un Worker no está corriendo entre requests: Cloudflare lo despierta a la hora del cron y llama a su handler `scheduled()`, con el mismo límite de CPU que un request (el tiempo esperando la API del BCRA no cuenta). No hay que cuidar que dos instancias no corran el mismo job: hay una sola invocación por disparo.
 - **Preact en lugar de React:** misma API (hooks, JSX) en unos 4 KB, y `preact/compat` permite usar componentes React como el carrusel de Inicio.
-- **Login propio** (sin Cloudflare Access), de un solo usuario contra D1. Es lo que en Spring Security sería un `formLogin` con `JdbcUserDetailsManager`, pero escrito a mano en unas 100 líneas porque en Workers no hay framework de seguridad:
+- **Login propio** (sin Cloudflare Access), contra la tabla de usuarios en D1. Es lo que en Spring Security sería un `formLogin` con `JdbcUserDetailsManager`, pero escrito a mano en unas 100 líneas porque en Workers no hay framework de seguridad:
   - **Contraseña con PBKDF2-SHA256 a 50.000 iteraciones**, sal por usuario y pepper. Es menos de lo que se recomienda hoy (600k), pero el plan gratuito da 10 ms de CPU por request y 50k ya ronda los 7 ms. El pepper y una contraseña larga compensan. bcrypt/argon2 no están en WebCrypto.
   - **Sesiones en D1, no JWT.** La cookie lleva un token al azar y la base guarda solo su SHA-256. Así el logout y el cambio de contraseña cortan las sesiones al instante (un JWT sigue valiendo hasta que vence). La sesión se extiende como mucho una vez por día para no escribir en D1 en cada request.
   - **CSRF:** la cookie es `SameSite=Strict` y además el middleware `csrf` de Hono rechaza formularios de otro origen. Es el equivalente al `CsrfFilter` de Spring, pero por chequeo de `Origin` en lugar de token, que alcanza porque la API solo acepta JSON del mismo origen.
-  - **Límite de intentos:** 5 logins fallidos en 15 minutos bloquean el login, contados globalmente (no por IP) porque hay un solo usuario.
+  - **Límite de intentos:** 5 logins fallidos en 15 minutos bloquean ese email (venga de donde venga) y esa IP (para cualquier email). Así nadie prueba contraseñas sin límite, y los errores de tipeo de un usuario no bloquean a otro.
+- **Multiusuario en una sola base.** Cada tabla con datos de un usuario (cuentas, grupos, conceptos, series, movimientos, correcciones de resumen, meses omitidos) tiene `user_id`, y cada consulta filtra por el usuario de la sesión. La inflación y el estado del cron son de todos. En Spring esto se suele resolver con `@TenantId` o un `@Filter` de Hibernate que agrega el `WHERE` solo; con Drizzle no hay esa capa, así que el filtro es explícito en cada ruta, y cada id que llega en un body (cuenta, concepto, grupo, cuenta de pago, serie) se busca dentro del usuario antes de usarlo: un id ajeno da 404/400 como si no existiera. Eso es la defensa contra IDOR, y [`test/tenancy.test.ts`](test/tenancy.test.ts) corre la app real con dos usuarios para comprobarlo. La migración `0004` agrega la columna nullable (SQLite no deja agregar una foreign key `NOT NULL`), asigna todo lo existente al primer usuario y usa triggers para que nunca quede `NULL`; los nombres pasan a ser únicos por usuario.
 - **La moneda sale de la cuenta.** Un movimiento hereda la moneda de su cuenta; por ahora no hay transferencias entre cuentas de distinta moneda.

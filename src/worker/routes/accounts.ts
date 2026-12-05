@@ -5,7 +5,7 @@ import { statementDates } from "../../shared/cards";
 import { addMonth, isIsoDate, todayAR } from "../../shared/dates";
 import { ACCOUNT_KINDS, accounts as t, BUCKETS, cardStatements, CURRENCIES } from "../db/schema";
 import { loadOverrides, reflowCard } from "../cards";
-import { db, type AppEnv } from "../env";
+import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 
 const cols = {
@@ -33,12 +33,12 @@ const statementBody = z
 /** A card is paid from a real active account, never from another card (that would hide where the money leaves). */
 async function checkPayer(c: Parameters<typeof db>[0], paysFromAccountId: number | null | undefined) {
   if (paysFromAccountId == null) return;
-  const payer = await db(c).select({ kind: t.kind, active: t.active }).from(t).where(eq(t.id, paysFromAccountId)).get();
+  const payer = await db(c).select({ kind: t.kind, active: t.active }).from(t).where(and(eq(t.id, paysFromAccountId), eq(t.userId, uid(c)))).get();
   if (!payer || !payer.active || payer.kind === "tarjeta") throw fail(400, "La cuenta de pago tiene que ser una cuenta activa que no sea tarjeta");
 }
 
 async function cardOf(c: Parameters<typeof db>[0]) {
-  const card = await db(c).select().from(t).where(eq(t.id, idParam(c))).get();
+  const card = await db(c).select().from(t).where(and(eq(t.id, idParam(c)), eq(t.userId, uid(c)))).get();
   if (!card || card.kind !== "tarjeta") throw fail(404, "Tarjeta inexistente");
   return card;
 }
@@ -50,11 +50,11 @@ const monthParam = (c: Parameters<typeof db>[0]) => {
 };
 
 export const accounts = new Hono<AppEnv>()
-  .get("/", async (c) => c.json(await db(c).select(cols).from(t).orderBy(asc(t.name))))
+  .get("/", async (c) => c.json(await db(c).select(cols).from(t).where(eq(t.userId, uid(c))).orderBy(asc(t.name))))
   .post("/", async (c) => {
     const data = await parseBody(c, body);
     await checkPayer(c, data.paysFromAccountId);
-    const [row] = await db(c).insert(t).values(data).returning(cols);
+    const [row] = await db(c).insert(t).values({ ...data, userId: uid(c) }).returning(cols);
     return c.json(row, 201);
   })
   .patch("/:id", async (c) => {
@@ -62,9 +62,10 @@ export const accounts = new Hono<AppEnv>()
     const data = await parseBody(c, patch);
     if (data.paysFromAccountId === id) throw fail(400, "Una tarjeta no puede pagarse a sí misma");
     await checkPayer(c, data.paysFromAccountId);
+    const mine = and(eq(t.id, id), eq(t.userId, uid(c)));
     const [row] = Object.keys(data).length
-      ? await db(c).update(t).set(data).where(eq(t.id, id)).returning(cols)
-      : await db(c).select(cols).from(t).where(eq(t.id, id));
+      ? await db(c).update(t).set(data).where(mine).returning(cols)
+      : await db(c).select(cols).from(t).where(mine);
     if (!row) throw fail(404, "Cuenta inexistente");
     // A new closing rule moves the statement every purchase falls in.
     if (row.kind === "tarjeta" && ("closingDay" in data || "closingWeekday" in data || "dueOffsetDays" in data)) await reflowCard(db(c), row);
@@ -94,7 +95,7 @@ export const accounts = new Hono<AppEnv>()
     const d = db(c);
     await d
       .insert(cardStatements)
-      .values({ accountId: card.id, month, closingDate, dueDate })
+      .values({ accountId: card.id, userId: card.userId, month, closingDate, dueDate })
       .onConflictDoUpdate({ target: [cardStatements.accountId, cardStatements.month], set: { closingDate, dueDate } });
     return c.json({ month, closingDate, dueDate, overridden: true, moved: await reflowCard(d, card) });
   })

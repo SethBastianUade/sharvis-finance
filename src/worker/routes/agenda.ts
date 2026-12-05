@@ -9,7 +9,7 @@ import { addDays, addMonth, addMonths, isIsoDate, monthRange, todayAR } from "..
 import { cashDateFor, patchRow } from "../../shared/movements";
 import { accounts, CURRENCIES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
-import { db, type AppEnv } from "../env";
+import { db, uid, type AppEnv } from "../env";
 import { fail, parseBody } from "../http";
 import { resolveRefs } from "./movements";
 import { balancesAt, context, rows, type Db } from "./summary";
@@ -33,12 +33,12 @@ const skipBody = z.discriminatedUnion("type", [
 const monthQ = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional();
 
 /** Stored rows of a monthly series, oldest first, checking that `index` is one of its months and not stored yet. */
-async function seriesMonth(d: Db, seriesId: number, index: number) {
+async function seriesMonth(d: Db, userId: number, seriesId: number, index: number) {
   const found = await d
     .select({ m: t, kind: series.kind, total: series.total })
     .from(t)
     .innerJoin(series, eq(series.id, t.seriesId))
-    .where(eq(t.seriesId, seriesId))
+    .where(and(eq(t.seriesId, seriesId), eq(t.userId, userId)))
     .orderBy(t.seriesIndex);
   if (!found.length || found[0]!.kind !== "repeticion") throw fail(404, "Serie mensual inexistente");
   const first = found[0]!.m, latest = found.at(-1)!.m, total = found[0]!.total;
@@ -56,10 +56,10 @@ export const agenda = new Hono<AppEnv>()
     if (q !== undefined && !isIsoDate(q)) throw fail(400, "until: fecha inválida (AAAA-MM-DD)");
     const until = q ?? monthRange(addMonth(today.slice(0, 7), 1)).to; // through the end of next month
     const d = db(c);
-    const ctx = await context(d);
+    const ctx = await context(d, uid(c));
     const [bal, stored] = await Promise.all([
       balancesAt(d, ctx, today),
-      rows(d, or(and(eq(t.status, "previsto"), lt(t.cashDate, today)), and(gte(t.cashDate, today), lte(t.cashDate, until)))),
+      rows(d, ctx.userId, or(and(eq(t.status, "previsto"), lt(t.cashDate, today)), and(gte(t.cashDate, today), lte(t.cashDate, until)))),
     ]);
     const due = dueItems([...stored, ...ctx.virtual(until)], ctx.accs, bal.byBucket.disponible, today, until);
     return c.json({ today, until, openingCents: bal.byBucket.disponible, ...due });
@@ -72,9 +72,10 @@ export const agenda = new Hono<AppEnv>()
     const month = q.data ?? today.slice(0, 7);
     const { from, to } = monthRange(month);
     const d = db(c);
-    const ctx = await context(d);
+    const ctx = await context(d, uid(c));
     const stored = await rows(
       d,
+      ctx.userId,
       or(and(gte(t.cashDate, from < today ? from : today), lte(t.cashDate, to)), and(eq(t.status, "previsto"), lt(t.cashDate, today))),
     );
     const all = [...stored, ...ctx.virtual(to)];
@@ -94,13 +95,19 @@ export const agenda = new Hono<AppEnv>()
   .post("/confirm", async (c) => {
     const body = await parseBody(c, confirmBody);
     const d = db(c);
+    const userId = uid(c);
 
     if (body.type === "row") {
-      const found = await d.select({ m: t, seriesKind: series.kind }).from(t).leftJoin(series, eq(series.id, t.seriesId)).where(eq(t.id, body.id)).get();
+      const found = await d
+        .select({ m: t, seriesKind: series.kind })
+        .from(t)
+        .leftJoin(series, eq(series.id, t.seriesId))
+        .where(and(eq(t.id, body.id), eq(t.userId, userId)))
+        .get();
       if (!found) throw fail(404, "Movimiento inexistente");
       const m = found.m;
       if (m.status === "real") throw fail(409, "Ya estaba confirmado");
-      const account = await resolveRefs(d, m.kind, { accountId: body.accountId ?? m.accountId, toAccountId: m.toAccountId, conceptId: m.conceptId }, body.accountId !== undefined);
+      const account = await resolveRefs(d, userId, m.kind, { accountId: body.accountId ?? m.accountId, toAccountId: m.toAccountId, conceptId: m.conceptId }, body.accountId !== undefined);
       const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
       const derived = patchRow(m, { date: body.date, amountCents: body.amountCents }, account, m.kind, found.seriesKind, overrides);
       await d.update(t).set({ status: "real", accountId: account.id, currency: account.currency, ...derived }).where(eq(t.id, m.id));
@@ -108,15 +115,15 @@ export const agenda = new Hono<AppEnv>()
     }
 
     if (body.type === "virtual") {
-      const { first, latest } = await seriesMonth(d, body.seriesId, body.seriesIndex);
-      const account = await resolveRefs(d, latest.kind, { accountId: body.accountId ?? latest.accountId, toAccountId: latest.toAccountId, conceptId: latest.conceptId }, body.accountId !== undefined);
+      const { first, latest } = await seriesMonth(d, userId, body.seriesId, body.seriesIndex);
+      const account = await resolveRefs(d, userId, latest.kind, { accountId: body.accountId ?? latest.accountId, toAccountId: latest.toAccountId, conceptId: latest.conceptId }, body.accountId !== undefined);
       const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
       const expected = { date: addMonths(first.date, body.seriesIndex - first.seriesIndex!), amountCents: latest.amountCents, myShareCents: latest.myShareCents, seriesIndex: body.seriesIndex };
       const derived = patchRow(expected, { date: body.date, amountCents: body.amountCents }, account, latest.kind, "repeticion", overrides);
       const [row] = await d
         .insert(t)
         .values({
-          kind: latest.kind, status: "real", ...derived, accountId: account.id, toAccountId: latest.toAccountId, conceptId: latest.conceptId,
+          userId, kind: latest.kind, status: "real", ...derived, accountId: account.id, toAccountId: latest.toAccountId, conceptId: latest.conceptId,
           currency: account.currency, seriesId: body.seriesId, seriesIndex: body.seriesIndex, note: latest.note, source: "manual",
         })
         .returning({ id: t.id });
@@ -125,15 +132,15 @@ export const agenda = new Hono<AppEnv>()
 
     // A card statement: every pending row due that day on that card, virtual monthly charges included.
     if (body.dueDate > todayAR()) throw fail(400, "Un resumen se marca pagado desde el día de su vencimiento");
-    const card = await d.select().from(accounts).where(eq(accounts.id, body.accountId)).get();
+    const card = await d.select().from(accounts).where(and(eq(accounts.id, body.accountId), eq(accounts.userId, userId))).get();
     if (!card || card.kind !== "tarjeta") throw fail(400, "Esa cuenta no es una tarjeta");
-    const ctx = await context(d);
+    const ctx = await context(d, userId);
     const virtual = ctx.virtual(body.dueDate).filter((r) => r.accountId === card.id && r.cashDate === body.dueDate);
     const ops = [
       d.update(t).set({ status: "real" }).where(and(eq(t.accountId, card.id), eq(t.cashDate, body.dueDate), eq(t.status, "previsto"))).returning({ id: t.id }),
       ...virtual.map((r) =>
         d.insert(t).values({
-          kind: r.kind, status: "real", date: r.date, cashDate: r.cashDate, accountId: r.accountId, toAccountId: r.toAccountId, conceptId: r.conceptId,
+          userId, kind: r.kind, status: "real", date: r.date, cashDate: r.cashDate, accountId: r.accountId, toAccountId: r.toAccountId, conceptId: r.conceptId,
           amountCents: r.amountCents, myShareCents: r.myShareCents, currency: r.currency as (typeof CURRENCIES)[number], seriesId: r.seriesId, seriesIndex: r.seriesIndex, note: r.note, source: "manual",
         }).returning({ id: t.id }),
       ),
@@ -147,13 +154,19 @@ export const agenda = new Hono<AppEnv>()
   .post("/skip", async (c) => {
     const body = await parseBody(c, skipBody);
     const d = db(c);
+    const userId = uid(c);
     if (body.type === "virtual") {
-      await seriesMonth(d, body.seriesId, body.seriesIndex);
-      await d.insert(seriesSkips).values({ seriesId: body.seriesId, seriesIndex: body.seriesIndex });
+      await seriesMonth(d, userId, body.seriesId, body.seriesIndex);
+      await d.insert(seriesSkips).values({ seriesId: body.seriesId, userId, seriesIndex: body.seriesIndex });
       return c.json({ skipped: 1 });
     }
 
-    const found = await d.select({ m: t, seriesKind: series.kind, total: series.total }).from(t).leftJoin(series, eq(series.id, t.seriesId)).where(eq(t.id, body.id)).get();
+    const found = await d
+      .select({ m: t, seriesKind: series.kind, total: series.total })
+      .from(t)
+      .leftJoin(series, eq(series.id, t.seriesId))
+      .where(and(eq(t.id, body.id), eq(t.userId, userId)))
+      .get();
     if (!found) throw fail(404, "Movimiento inexistente");
     const m = found.m;
     if (m.status === "real") throw fail(409, "Un movimiento confirmado se borra desde Movimientos");
@@ -162,7 +175,7 @@ export const agenda = new Hono<AppEnv>()
       return c.json({ skipped: 1 });
     }
     const sid = m.seriesId;
-    const skip = d.insert(seriesSkips).values({ seriesId: sid, seriesIndex: m.seriesIndex! }).onConflictDoNothing();
+    const skip = d.insert(seriesSkips).values({ seriesId: sid, userId, seriesIndex: m.seriesIndex! }).onConflictDoNothing();
     const others = await d.select({ n: sql<number>`count(*)` }).from(t).where(eq(t.seriesId, sid)).get();
     if (found.total === null && (others?.n ?? 0) === 1) {
       // The only stored row of an endless series is also its template: move it to the next month instead of
@@ -187,6 +200,9 @@ export const agenda = new Hono<AppEnv>()
   .delete("/skip", async (c) => {
     const sid = Number(c.req.query("seriesId")), k = Number(c.req.query("seriesIndex"));
     if (!Number.isInteger(sid) || sid <= 0 || !Number.isInteger(k) || k <= 0) throw fail(400, "seriesId y seriesIndex requeridos");
-    const gone = await db(c).delete(seriesSkips).where(and(eq(seriesSkips.seriesId, sid), eq(seriesSkips.seriesIndex, k))).returning({ k: seriesSkips.seriesIndex });
+    const gone = await db(c)
+      .delete(seriesSkips)
+      .where(and(eq(seriesSkips.seriesId, sid), eq(seriesSkips.seriesIndex, k), eq(seriesSkips.userId, uid(c))))
+      .returning({ k: seriesSkips.seriesIndex });
     return c.json({ deleted: gone.length });
   });

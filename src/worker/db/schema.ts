@@ -4,6 +4,7 @@ import {
   check,
   index,
   integer,
+  uniqueIndex,
   primaryKey,
   sqliteTable,
   text,
@@ -12,6 +13,9 @@ import {
 // Conventions: money is integer cents, dates are ISO 8601 text (YYYY-MM-DD), timestamps are UTC ISO text.
 const timestamp = (name: string) => text(name).notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`);
 const createdAt = () => timestamp("created_at");
+// Multi-tenant: every user-owned row carries its owner. Added by migration 0004 as a nullable column (SQLite
+// cannot ADD a NOT NULL foreign key) and kept non-null by triggers; declared notNull here so every insert must set it.
+const owner = () => integer("user_id").notNull().references((): AnySQLiteColumn => users.id);
 
 export const CURRENCIES = ["ARS", "USD"] as const;
 export const ACCOUNT_KINDS = ["banco", "billetera", "efectivo", "broker", "tarjeta", "prestamos"] as const;
@@ -29,7 +33,8 @@ export const accounts = sqliteTable(
   "accounts",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    name: text("name").notNull().unique(),
+    userId: owner(),
+    name: text("name").notNull(),
     kind: text("kind", { enum: ACCOUNT_KINDS }).notNull(),
     // A card holds no money of its own, so it has no bucket; its statement is paid from `paysFromAccountId`.
     bucket: text("bucket", { enum: BUCKETS }),
@@ -47,6 +52,7 @@ export const accounts = sqliteTable(
   // shortcut: closing_weekday (0–6) is validated by the API, not here; changing a CHECK means rebuilding the table,
   // which D1's always-on foreign keys turn into a risky migration. Add it if the table is ever rebuilt for another reason.
   (t) => [
+    uniqueIndex("accounts_user_name_unique").on(t.userId, t.name),
     check(
       "accounts_card_shape",
       sql`(${t.kind} = 'tarjeta' AND ${t.bucket} IS NULL AND ${t.closingDay} IS NOT NULL AND ${t.dueOffsetDays} IS NOT NULL
@@ -60,6 +66,7 @@ export const cardStatements = sqliteTable(
   "card_statements",
   {
     accountId: integer("account_id").notNull().references(() => accounts.id),
+    userId: owner(),
     month: text("month").notNull(),
     closingDate: text("closing_date").notNull(),
     dueDate: text("due_date").notNull(),
@@ -67,30 +74,37 @@ export const cardStatements = sqliteTable(
   (t) => [primaryKey({ columns: [t.accountId, t.month] }), check("card_statements_order", sql`${t.dueDate} > ${t.closingDate}`)],
 );
 
-export const groups = sqliteTable("groups", {
-  id: integer("id").primaryKey({ autoIncrement: true }),
-  name: text("name").notNull().unique(),
-  essential: integer("essential", { mode: "boolean" }).notNull().default(false),
-});
+export const groups = sqliteTable(
+  "groups",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: owner(),
+    name: text("name").notNull(),
+    essential: integer("essential", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [uniqueIndex("groups_user_name_unique").on(t.userId, t.name)],
+);
 
 /** Equivalent of the spreadsheet's categories. Deactivated, never deleted, so history keeps its labels. */
 export const concepts = sqliteTable(
   "concepts",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    name: text("name").notNull().unique(),
+    userId: owner(),
+    name: text("name").notNull(),
     groupId: integer("group_id").notNull().references(() => groups.id),
     kind: text("kind", { enum: CONCEPT_KINDS }).notNull(),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
     // The monthly summary counts it in the following month (salary paid at month end funds the next one).
     appliesNextMonth: integer("applies_next_month", { mode: "boolean" }).notNull().default(false),
   },
-  (t) => [index("concepts_group_idx").on(t.groupId)],
+  (t) => [index("concepts_group_idx").on(t.groupId), uniqueIndex("concepts_user_name_unique").on(t.userId, t.name)],
 );
 
 /** Links the rows of one card purchase in installments, or of a repeating movement. */
 export const series = sqliteTable("series", {
   id: integer("id").primaryKey({ autoIncrement: true }),
+  userId: owner(),
   kind: text("kind", { enum: SERIES_KINDS }).notNull(),
   // Number of rows; NULL = repeats with no end (only projected, never stored ahead).
   total: integer("total"),
@@ -101,6 +115,7 @@ export const movements = sqliteTable(
   "movements",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: owner(),
     kind: text("kind", { enum: MOVEMENT_KINDS }).notNull(),
     status: text("status", { enum: MOVEMENT_STATUSES }).notNull().default("real"),
     // When it happened (purchase date for cards).
@@ -123,8 +138,8 @@ export const movements = sqliteTable(
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date().toISOString().slice(0, 19) + "Z"),
   },
   (t) => [
-    index("movements_cash_date_idx").on(t.cashDate),
-    index("movements_date_idx").on(t.date),
+    index("movements_user_cash_date_idx").on(t.userId, t.cashDate),
+    index("movements_user_date_idx").on(t.userId, t.date),
     index("movements_series_idx").on(t.seriesId),
     index("movements_concept_idx").on(t.conceptId),
     check(
@@ -149,6 +164,7 @@ export const seriesSkips = sqliteTable(
     seriesId: integer("series_id")
       .notNull()
       .references(() => series.id, { onDelete: "cascade" }),
+    userId: owner(),
     seriesIndex: integer("series_index").notNull(),
     createdAt: createdAt(),
   },
@@ -175,7 +191,7 @@ export const appState = sqliteTable("app_state", {
   value: text("value").notNull(),
 });
 
-/* ---- Auth: one user, password set by a local script; no signup or reset endpoints. ---- */
+/* ---- Auth: users are created by a local script (set-password); no signup or reset endpoints. ---- */
 
 export const users = sqliteTable("users", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -205,6 +221,8 @@ export const loginAttempts = sqliteTable(
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
     ip: text("ip").notNull(),
+    // Failures are limited per email and per IP, so one person's typos never lock another user out.
+    email: text("email"),
     success: integer("success", { mode: "boolean" }).notNull(),
     attemptedAt: timestamp("attempted_at"),
   },

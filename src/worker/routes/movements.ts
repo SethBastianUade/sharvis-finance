@@ -8,7 +8,7 @@ import { patchRow, planMovement, type Kind } from "../../shared/movements";
 import * as schema from "../db/schema";
 import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
-import { db, type AppEnv } from "../env";
+import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 
 type Db = DrizzleD1Database<typeof schema>;
@@ -60,15 +60,16 @@ const scopeOf = (v: string | undefined) => {
   throw fail(400, "scope debe ser one o future");
 };
 
-/** Checks the accounts and concept a movement points to and returns its account. */
+/** Checks the accounts and concept a movement points to belong to the user, and returns its account. */
 export async function resolveRefs(
   d: Db,
+  userId: number,
   kind: Kind,
   refs: { accountId: number; toAccountId?: number | null; conceptId?: number | null },
   requireActive: boolean,
 ) {
   const ids = [refs.accountId, ...(kind === "transfer" && refs.toAccountId ? [refs.toAccountId] : [])];
-  const found = await d.select().from(accounts).where(inArray(accounts.id, ids));
+  const found = await d.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.userId, userId)));
   const account = found.find((a) => a.id === refs.accountId);
   if (!account) throw fail(400, "Cuenta inexistente");
   if (requireActive && !account.active) throw fail(400, "La cuenta está desactivada");
@@ -84,7 +85,9 @@ export async function resolveRefs(
     if (to.currency !== account.currency) throw fail(400, "Las transferencias entre monedas distintas todavía no están soportadas");
   }
   if (kind === "gasto" || kind === "ingreso") {
-    const concept = refs.conceptId ? await d.select().from(concepts).where(eq(concepts.id, refs.conceptId)).get() : undefined;
+    const concept = refs.conceptId
+      ? await d.select().from(concepts).where(and(eq(concepts.id, refs.conceptId), eq(concepts.userId, userId))).get()
+      : undefined;
     if (!concept) throw fail(400, "Elegí un concepto");
     const ok = kind === "gasto" ? concept.kind === "gasto" : concept.kind !== "gasto";
     if (!ok) throw fail(400, kind === "gasto" ? "Ese concepto no es de gasto" : "Ese concepto no es de ingreso ni reintegro");
@@ -104,6 +107,7 @@ export const movements = new Hono<AppEnv>()
     const f = r.data;
     const range = f.month ? monthRange(f.month) : f.from || f.to ? { from: f.from, to: f.to } : monthRange(todayAR().slice(0, 7));
     const where: (SQL | undefined)[] = [
+      eq(t.userId, uid(c)),
       range.from ? gte(t.date, range.from) : undefined,
       range.to ? lte(t.date, range.to) : undefined,
       f.kind ? eq(t.kind, f.kind) : undefined,
@@ -132,16 +136,18 @@ export const movements = new Hono<AppEnv>()
   .post("/", async (c) => {
     const data = await parseBody(c, create);
     const d = db(c);
-    const account = await resolveRefs(d, data.kind, data, true);
+    const userId = uid(c);
+    const account = await resolveRefs(d, userId, data.kind, data, true);
     const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
     const plan = planMovement(data, account, todayAR(), overrides);
 
     // D1 has no interactive transactions and a batch cannot feed one statement's RETURNING into the next,
     // so the series is inserted first and removed again if the rows fail.
     let seriesId: number | null = null;
-    if (plan.series) [{ id: seriesId }] = (await d.insert(series).values(plan.series).returning({ id: series.id })) as [{ id: number }];
+    if (plan.series) [{ id: seriesId }] = (await d.insert(series).values({ ...plan.series, userId }).returning({ id: series.id })) as [{ id: number }];
 
     const values = plan.rows.map((r) => ({
+      userId,
       kind: data.kind,
       status: r.status,
       date: r.date,
@@ -172,11 +178,12 @@ export const movements = new Hono<AppEnv>()
     const scope = scopeOf(c.req.query("scope"));
     const data = await parseBody(c, patch);
     const d = db(c);
+    const userId = uid(c);
     const row = await d
       .select({ m: t, seriesKind: series.kind })
       .from(t)
       .leftJoin(series, eq(series.id, t.seriesId))
-      .where(eq(t.id, movementId))
+      .where(and(eq(t.id, movementId), eq(t.userId, userId)))
       .get();
     if (!row) throw fail(404, "Movimiento inexistente");
     const m = row.m;
@@ -188,10 +195,10 @@ export const movements = new Hono<AppEnv>()
       toAccountId: "toAccountId" in data ? data.toAccountId : m.toAccountId,
       conceptId: "conceptId" in data ? data.conceptId : m.conceptId,
     };
-    const account = await resolveRefs(d, m.kind, refs, data.accountId !== undefined);
+    const account = await resolveRefs(d, userId, m.kind, refs, data.accountId !== undefined);
 
     const targets = future
-      ? await d.select().from(t).where(and(eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)))
+      ? await d.select().from(t).where(and(eq(t.userId, userId), eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)))
       : [m];
     const common = {
       ...(data.status && { status: data.status }),
@@ -219,13 +226,19 @@ export const movements = new Hono<AppEnv>()
     const movementId = idParam(c);
     const scope = scopeOf(c.req.query("scope"));
     const d = db(c);
-    const found = await d.select({ m: t, seriesKind: series.kind }).from(t).leftJoin(series, eq(series.id, t.seriesId)).where(eq(t.id, movementId)).get();
+    const userId = uid(c);
+    const found = await d
+      .select({ m: t, seriesKind: series.kind })
+      .from(t)
+      .leftJoin(series, eq(series.id, t.seriesId))
+      .where(and(eq(t.id, movementId), eq(t.userId, userId)))
+      .get();
     if (!found) throw fail(404, "Movimiento inexistente");
     const m = found.m;
     const future = scope === "future" && m.seriesId !== null;
     const del = d
       .delete(t)
-      .where(future ? and(eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)) : eq(t.id, movementId))
+      .where(and(eq(t.userId, userId), future ? and(eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)) : eq(t.id, movementId)))
       .returning({ id: t.id });
     if (m.seriesId === null) return c.json({ deleted: (await del).length });
 
@@ -235,7 +248,7 @@ export const movements = new Hono<AppEnv>()
       // Cutting a series from here on also ends it, so an endless repetition stops being projected.
       ...(future ? [d.update(series).set({ total: m.seriesIndex! - 1 }).where(eq(series.id, sid))] : []),
       // A monthly occurrence deleted on its own is remembered as skipped, so it doesn't come back as pending.
-      ...(!future && found.seriesKind === "repeticion" ? [d.insert(seriesSkips).values({ seriesId: sid, seriesIndex: m.seriesIndex! }).onConflictDoNothing()] : []),
+      ...(!future && found.seriesKind === "repeticion" ? [d.insert(seriesSkips).values({ seriesId: sid, userId, seriesIndex: m.seriesIndex! }).onConflictDoNothing()] : []),
       d.delete(series).where(and(eq(series.id, sid), sql`NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.seriesId} = ${sid})`)),
     ]);
     return c.json({ deleted: deleted.length });

@@ -13,7 +13,7 @@ import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
 import * as schema from "../db/schema";
 import { accounts, cardStatements, concepts, groups, inflation, movements as m, series, seriesSkips } from "../db/schema";
-import { db, type AppEnv } from "../env";
+import { db, uid, type AppEnv } from "../env";
 import { fail } from "../http";
 
 export type Db = DrizzleD1Database<typeof schema>;
@@ -46,14 +46,15 @@ const rowCols = {
 type Raw = Omit<AgendaRow, "essential" | "appliesNextMonth"> & { essential: boolean | null; appliesNextMonth: boolean | null };
 const clean = (r: Raw): AgendaRow => ({ ...r, essential: !!r.essential, appliesNextMonth: !!r.appliesNextMonth });
 
-export async function rows(d: Db, where: SQL | undefined): Promise<AgendaRow[]> {
+/** The user's movements matching `where`, with concept, group and series info. */
+export async function rows(d: Db, userId: number, where: SQL | undefined): Promise<AgendaRow[]> {
   const raw = await d
     .select(rowCols)
     .from(m)
     .leftJoin(concepts, eq(concepts.id, m.conceptId))
     .leftJoin(groups, eq(groups.id, concepts.groupId))
     .leftJoin(series, eq(series.id, m.seriesId))
-    .where(where);
+    .where(and(eq(m.userId, userId), where));
   return raw.map(clean);
 }
 
@@ -64,13 +65,13 @@ export async function rows(d: Db, where: SQL | undefined): Promise<AgendaRow[]> 
 export const expandableSeries = sql`${series.kind} = 'repeticion' AND (${series.total} IS NULL OR ${series.total} >
   (SELECT count(*) FROM movements x WHERE x.series_id = ${series.id}) + (SELECT count(*) FROM series_skips k WHERE k.series_id = ${series.id}))`;
 
-/** Everything the Inicio and Agenda endpoints need, loaded once. */
-export async function context(d: Db) {
+/** Everything the Inicio and Agenda endpoints need for one user, loaded once. Inflation is shared by everyone. */
+export async function context(d: Db, userId: number) {
   const [accs, statements, seriesRows, skips, infl] = await Promise.all([
-    d.select().from(accounts),
-    d.select().from(cardStatements),
-    rows(d, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries})`),
-    d.select().from(seriesSkips),
+    d.select().from(accounts).where(eq(accounts.userId, userId)),
+    d.select().from(cardStatements).where(eq(cardStatements.userId, userId)),
+    rows(d, userId, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries})`),
+    d.select().from(seriesSkips).where(eq(seriesSkips.userId, userId)),
     d.select({ month: inflation.month, kind: inflation.kind, pctBp: inflation.pctBp }).from(inflation),
   ]);
   const overrides: Record<number, Overrides> = {};
@@ -83,6 +84,7 @@ export async function context(d: Db) {
   const skipSet = new Set(skips.map((k) => skipKey(k.seriesId, k.seriesIndex)));
   const stored = seriesRows as (AgendaRow & SeriesRow)[];
   return {
+    userId,
     accs,
     overrides,
     inflation: infl as InflationRow[],
@@ -98,7 +100,7 @@ export async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
   const agg = await d
     .select({ kind: m.kind, accountId: m.accountId, toAccountId: m.toAccountId, currency: m.currency, amountCents: sql<number>`sum(${m.amountCents})` })
     .from(m)
-    .where(and(eq(m.status, "real"), lte(m.cashDate, asOf)))
+    .where(and(eq(m.userId, ctx.userId), eq(m.status, "real"), lte(m.cashDate, asOf)))
     .groupBy(m.kind, m.accountId, m.toAccountId, m.currency);
   return balances(agg as FlowRow[], ctx.accs);
 }
@@ -109,7 +111,7 @@ async function project(d: Db, ctx: Ctx, today: IsoDate, months: number) {
   const until = monthRange(addMonth(first, months - 1)).to;
   const [bal, stored] = await Promise.all([
     balancesAt(d, ctx, today),
-    rows(d, and(lte(m.cashDate, until), or(gt(m.cashDate, today), eq(m.status, "previsto")))),
+    rows(d, ctx.userId, and(lte(m.cashDate, until), or(gt(m.cashDate, today), eq(m.status, "previsto")))),
   ]);
   const future = [...stored, ...ctx.virtual(until)]; // virtual rows are never real, so all of them count
   return { bal, ...projection(bal.byBucket.disponible, future, ctx.accs, first, months) };
@@ -126,11 +128,11 @@ export const summaryRoutes = new Hono<AppEnv>()
     if (!q.success) throw fail(400, "Mes inválido (AAAA-MM)");
     const month = q.data ?? current;
     const d = db(c);
-    const ctx = await context(d);
+    const ctx = await context(d, uid(c));
     const { to } = monthRange(month);
     // Two months back: the previous month's summary can include salary paid the month before it.
     const from = `${addMonth(month, -2)}-01`;
-    const stored = await rows(d, and(gte(m.cashDate, from), lte(m.cashDate, to)));
+    const stored = await rows(d, ctx.userId, and(gte(m.cashDate, from), lte(m.cashDate, to)));
     const all = [...stored, ...ctx.virtual(to).filter((r) => r.cashDate >= from)];
     const summary = monthlySummary(all, month);
     const previous = monthlySummary(all, addMonth(month, -1));
@@ -172,7 +174,7 @@ export const summaryRoutes = new Hono<AppEnv>()
     if (!q.success) throw fail(400, "months debe ser un número entre 1 y 36");
     const months = q.data;
     const d = db(c);
-    const ctx = await context(d);
+    const ctx = await context(d, uid(c));
     const p = await project(d, ctx, todayAR(), months);
     return c.json({ openingCents: p.bal.byBucket.disponible, months: p.months, firstNegative: p.firstNegative });
   });
