@@ -490,6 +490,8 @@ export function toSql(res: ImportResult, m: Mapping): string {
   out.push(
     `INSERT OR IGNORE INTO concepts (name, group_id, kind) VALUES ${res.concepts.map((c) => `(${q(c.name)}, (SELECT id FROM groups WHERE name = ${q(c.group)}), ${q(c.kind)})`).join(", ")};`,
   );
+  // Salary paid at month end funds the next month: the monthly summary shows it there.
+  out.push(`UPDATE concepts SET applies_next_month = 1 WHERE name = ${q(m.salary.concept)};`);
   const plain = [{ name: m.accounts.bank, kind: "banco", bucket: "disponible" }, ...(m.accounts.others ?? [])];
   out.push(`INSERT OR IGNORE INTO accounts (name, kind, bucket, currency) VALUES ${plain.map((a) => `(${q(a.name)}, ${q(a.kind)}, ${q(a.bucket)}, 'ARS')`).join(", ")};`);
   for (const c of m.accounts.cards)

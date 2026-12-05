@@ -1,13 +1,18 @@
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { auth, requireSession } from "./auth/routes";
+import * as schema from "./db/schema";
 import { db, type AppEnv } from "./env";
 import { onError } from "./http";
+import { refreshInflation } from "./inflation";
 import { accounts } from "./routes/accounts";
 import { concepts } from "./routes/concepts";
 import { groups } from "./routes/groups";
+import { inflationRoutes } from "./routes/inflation";
 import { movements } from "./routes/movements";
+import { summaryRoutes } from "./routes/summary";
 
 export const app = new Hono<AppEnv>().basePath("/api");
 
@@ -31,5 +36,13 @@ app.route("/accounts", accounts);
 app.route("/groups", groups);
 app.route("/concepts", concepts);
 app.route("/movements", movements);
+app.route("/inflation", inflationRoutes);
+app.route("/", summaryRoutes);
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Cron Trigger (wrangler.jsonc): refreshes inflation from the BCRA; failures keep the previous data.
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(refreshInflation(drizzle(env.DB, { schema })));
+  },
+} satisfies ExportedHandler<Env>;

@@ -11,7 +11,7 @@ App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyecci
 | (a) Scaffolding, esquema y migraciones | ✅ |
 | (b) Login + CRUD de movimientos, cuentas y conceptos | ✅ |
 | (c) Import de la planilla histórica | ✅ |
-| (d) Resumen y proyecciones | pendiente |
+| (d) Resumen, proyección e inflación | ✅ |
 | (e) Vencimientos y semana a semana | pendiente |
 | (f) Deploy | pendiente |
 
@@ -68,6 +68,10 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` |
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
+| `GET /summary?month=YYYY-MM` | Indicadores de Inicio y resumen del mes por grupo (esencial / no esencial) |
+| `GET /projection?months=12` | Disponible proyectado a fin de cada mes (nominal) y el primer mes en negativo |
+| `GET /inflation` · `POST /inflation/refresh` | Inflación guardada, fuente, última consulta y último error; actualizar ahora |
+| `PUT /inflation` | Carga a mano un mes (`pctBp` en puntos básicos) o lo quita (`pctBp: null`) |
 
 ## Migraciones
 
@@ -82,6 +86,23 @@ npm run db:migrate:remote  # lo aplica a la D1 de Cloudflare (etapa f)
 Wrangler registra qué migraciones ya se aplicaron en la tabla `d1_migrations`, así que cada comando aplica solo las nuevas.
 
 **Una migración aplicada no se edita: se agrega otra.** Igual que con Flyway, `0000_init.sql` ya pudo correr en alguna base, y Wrangler no la vuelve a ejecutar aunque cambie; un cambio de esquema siempre es un archivo nuevo (`0001_…`, `0002_…`). Lo que sí se puede hacer es retocar a mano el SQL que genera drizzle-kit *antes* de aplicarlo, mientras el snapshot de `migrations/meta/` siga coincidiendo con `schema.ts`. Pasó con `0001_card_closing_rule.sql`: drizzle-kit quería reconstruir `accounts` (crear una tabla nueva, copiar y borrar la vieja) para cambiar el `CHECK`, pero en D1 las foreign keys están siempre activas y borrar una tabla a la que apuntan los movimientos falla. Se reemplazó por `ALTER TABLE … RENAME COLUMN` y `ADD COLUMN`, que no tocan la tabla.
+
+## Inflación automática
+
+Un **Cron Trigger** (`triggers.crons` en `wrangler.jsonc`, todos los días a las 13:00 UTC) consulta la [API de estadísticas del BCRA](https://api.bcra.gob.ar/estadisticas/v4.0/monetarias), sin clave:
+
+- **Variable 27, inflación mensual:** el IPC del INDEC, guardado como `real`.
+- **Variable 29, mediana del REM para los próximos 12 meses:** la expectativa interanual. El BCRA no publica por API el camino mensual del REM, así que se convierte a su equivalente mensual, (1 + a)^(1/12) − 1, y se usa para los 12 meses siguientes al último IPC publicado (`rem`).
+
+Diario porque el INDEC publica a mitad de mes y el REM sale los primeros días: así cada dato entra a más tardar al día siguiente, por 2 subrequests y casi ninguna fila escrita (un valor que no cambió no se reescribe).
+
+Si la API falla, quedan los datos anteriores y el error se muestra en Ajustes → Inflación. Ahí también está "Actualizar ahora" y se puede cargar un mes a mano. Un valor cargado a mano nunca lo pisa la actualización automática; si lo quitás, vuelve el publicado.
+
+Para probar el cron en local, `wrangler dev --test-scheduled` y después:
+
+```bash
+curl "http://localhost:8787/cdn-cgi/handler/scheduled?cron=0+13+*+*+*"
+```
 
 ## Import de la planilla
 
@@ -105,6 +126,7 @@ Qué hace:
 - **Un resumen repetido** en dos hojas se toma de la hoja del año en que se paga, que es la que suman las hojas mensuales.
 - **Idempotente:** el SQL empieza borrando todo lo que tenga `source='import'` (y las series que quedan vacías), así que se puede regenerar y aplicar las veces que haga falta. Cuentas, grupos y conceptos se crean con `INSERT OR IGNORE` por nombre, así que reusa los que ya existan.
 - **No importa saldos de apertura:** los cargás a mano desde la app.
+- **El concepto del sueldo** (`salary.concept`) queda marcado con "cuenta el mes siguiente" (ver Resumen y proyección).
 
 ## Deploy
 
@@ -117,6 +139,20 @@ Pendiente (etapa f). En resumen: `wrangler d1 create sharvis-finance`, copiar el
 - **Sin transacciones interactivas.** D1 no tiene `@Transactional`; la unidad atómica es `db.batch()`. Una compra en cuotas se inserta en un solo batch.
 - **Cierre de tarjeta por regla, corregible por resumen.** Muchos bancos no cierran un día fijo: por ejemplo, cierran el jueves más cercano al 30 y vencen unos 8 días después. Cada tarjeta guarda esa regla (`closing_day`, `closing_weekday`, `due_offset_days`) y [`src/shared/cards.ts`](src/shared/cards.ts) calcula de ahí el cierre y vencimiento de cada mes; el "30" se cuenta como inicio de mes + 29 días, así que en febrero cae el 1 o 2 de marzo. Cuando el resumen real trae otras fechas, se cargan en Ajustes → Próximos resúmenes (tabla `card_statements`), y al guardar se recalcula el `cash_date` de todos los movimientos de esa tarjeta y se reescriben solo los que cambian. Una compra entra al primer resumen que cierra ese día o después.
 - **El import genera SQL en lugar de llamar a la API.** Son unas 600 filas: por la API serían cientos de requests (cada uno con su sesión, su validación y su propio límite de 10 ms de CPU) y no habría forma de volver atrás si se corta a la mitad. Un `.sql` se aplica de una vez con `wrangler d1 execute`, entra holgado en el límite de 100.000 filas escritas por día, se puede leer y diffear antes de aplicarlo y es reproducible: la misma planilla y el mismo mapeo dan el mismo archivo. Es lo que en Spring sería un script de Flyway con datos en vez de un `CommandLineRunner` que llama a los services.
+- **Resumen por mes, saldo por fecha de pago.**
+  - El resumen mensual (Inicio) sigue a la planilla: cada movimiento cuenta en el mes de su `cash_date`, así que las compras con tarjeta caen en el mes en que vence el resumen.
+  - Los conceptos marcados "cuenta el mes siguiente" (el sueldo cobrado a fin de mes) se corren un mes: el sueldo de noviembre aparece en el resumen de diciembre, que es el mes que paga.
+  - Los saldos (Disponible, Invertido, Prestado) no se corren: usan la fecha real.
+  - Gastos se muestra por "mi parte" y, aparte, por el total pagado.
+  - Ingresos excluye los reintegros, que se muestran por separado.
+  - El resultado del mes es ingresos + reintegros − total pagado. Transferencias y ajustes no cuentan.
+  - Por eso, en los meses con compras de terceros o devoluciones dentro de un resumen, el total pagado y los reintegros dan más que en la planilla, que los neteaba; "mi parte" y el resultado coinciden.
+- **La proyección es nominal.**
+  - Parte del Disponible real de hoy y suma todo lo que se paga después: lo previsto, las cuotas de tarjeta por vencer y las repeticiones sin fin, que se guardan una vez y se expanden mes a mes.
+  - No se infla ningún monto. Ajustar sueldo y gastos por una inflación esperada mezcla un supuesto con tus datos, y el error se acumula 12 meses.
+  - La inflación se muestra solo como referencia ("gastaste 0,9% más que el mes pasado, ajustado por inflación").
+  - Todo en pesos: las cuentas en USD quedan afuera de los totales hasta que haga falta un tipo de cambio.
+- **Cron Triggers en lugar de `@Scheduled`.** En Spring, `@Scheduled(cron = …)` corre dentro de la JVM que ya está levantada. Un Worker no está corriendo entre requests: Cloudflare lo despierta a la hora del cron y llama a su handler `scheduled()`, con el mismo límite de CPU que un request (el tiempo esperando la API del BCRA no cuenta). No hay que cuidar que dos instancias no corran el mismo job: hay una sola invocación por disparo.
 - **Preact en lugar de React:** misma API (hooks, JSX) en unos 4 KB, y `preact/compat` permite usar componentes React como el carrusel de Inicio.
 - **Login propio** (sin Cloudflare Access), de un solo usuario contra D1. Es lo que en Spring Security sería un `formLogin` con `JdbcUserDetailsManager`, pero escrito a mano en unas 100 líneas porque en Workers no hay framework de seguridad:
   - **Contraseña con PBKDF2-SHA256 a 50.000 iteraciones**, sal por usuario y pepper. Es menos de lo que se recomienda hoy (600k), pero el plan gratuito da 10 ms de CPU por request y 50k ya ronda los 7 ms. El pepper y una contraseña larga compensan. bcrypt/argon2 no están en WebCrypto.

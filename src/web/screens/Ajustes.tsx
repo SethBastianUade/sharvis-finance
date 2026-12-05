@@ -1,5 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
-import { api, errText, type Account, type Concept, type Group, type Statement } from "../api";
+import { api, errText, type Account, type Concept, type Group, type InflationState, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
@@ -91,7 +91,10 @@ export function Ajustes() {
                 <button class="item" onClick={() => setOpen(`concept:${c.id}`)}>
                   <span class="grow">
                     <span class="title">{c.name}</span>
-                    <span class="sub">{groups.find((g) => g.id === c.groupId)?.name} · {label(CONCEPT_KINDS, c.kind).split(" ")[0]}</span>
+                    <span class="sub">
+                      {groups.find((g) => g.id === c.groupId)?.name} · {label(CONCEPT_KINDS, c.kind).split(" ")[0]}
+                      {c.appliesNextMonth && " · cuenta el mes siguiente"}
+                    </span>
                   </span>
                   {!c.active && <span class="badge gray">inactivo</span>}
                 </button>
@@ -100,6 +103,8 @@ export function Ajustes() {
           )}
         </ul>
       </Section>
+
+      <Inflation />
     </main>
   );
 }
@@ -231,8 +236,9 @@ function ConceptForm({ value, groups, onSave, onCancel }: { value?: Concept; gro
   const [groupId, setGroupId] = useState(value?.groupId ?? groups[0]?.id ?? 0);
   const [kind, setKind] = useState<Concept["kind"]>(value?.kind ?? "gasto");
   const [active, setActive] = useState(value?.active ?? true);
+  const [nextMonth, setNextMonth] = useState(value?.appliesNextMonth ?? false);
   return (
-    <FormShell onSave={() => onSave({ name: name.trim(), groupId, kind, active })} onCancel={onCancel}>
+    <FormShell onSave={() => onSave({ name: name.trim(), groupId, kind, active, appliesNextMonth: nextMonth })} onCancel={onCancel}>
       <label class="field"><span>Nombre</span><input class="input" value={name} required maxLength={60} onInput={(e) => setName(e.currentTarget.value)} /></label>
       <div class="row">
         <label class="field">
@@ -249,6 +255,9 @@ function ConceptForm({ value, groups, onSave, onCancel }: { value?: Concept; gro
           </select>
         </label>
       </div>
+      <label class="check">
+        <input type="checkbox" checked={nextMonth} onChange={(e) => setNextMonth(e.currentTarget.checked)} /> En el resumen cuenta el mes siguiente (ej. sueldo cobrado a fin de mes)
+      </label>
       {value && <label class="check"><input type="checkbox" checked={active} onChange={(e) => setActive(e.currentTarget.checked)} /> Activo</label>}
     </FormShell>
   );
@@ -294,5 +303,109 @@ function StatementRow({ row, onSave, onReset }: { row: Statement; onSave: (b: { 
         row.overridden && <button type="button" class="btn secondary" style={{ marginTop: 6 }} onClick={onReset}>Volver a la regla</button>
       )}
     </div>
+  );
+}
+
+const fmtPct = (bp: number) => (bp / 100).toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+/** "2,35" → 235 basis points; null when it isn't a number. */
+const parsePct = (v: string) => {
+  const n = Number(v.trim().replace(",", "."));
+  return v.trim() && Number.isFinite(n) ? Math.round(n * 100) : null;
+};
+
+/** Monthly inflation: refreshed daily from the BCRA; a month can be typed by hand, and a typed value always wins. */
+function Inflation() {
+  const [st, setSt] = useState<InflationState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
+  useEffect(() => void api<InflationState>("/inflation").then(setSt, (e) => setError(errText(e))), []);
+
+  async function run(init: { method: string; body?: object }, path = "/inflation") {
+    setBusy(true);
+    setError("");
+    try {
+      setSt(await api<InflationState>(path, init));
+      return true;
+    } catch (e) {
+      setError(errText(e));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+  // One line per month: the published CPI if there is one, else the REM expectation.
+  const months = [...new Set(st?.rows.map((r) => r.month))].sort().reverse().slice(0, 18);
+  const pick = (m: string) => st!.rows.find((r) => r.month === m && r.kind === "real") ?? st!.rows.find((r) => r.month === m)!;
+  const checked = st?.checkedAt ? new Date(st.checkedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "nunca";
+
+  return (
+    <Section title="Inflación" onAdd={() => setAdding(true)}>
+      <div class="card" style={{ marginTop: 0 }}>
+        <p class="muted" style={{ marginTop: 0 }}>
+          Solo como referencia: la proyección no se ajusta. Fuente: {st?.source ?? "…"}. Última consulta: {checked}
+        </p>
+        {st?.error && <p class="error" role="alert">La última actualización falló ({st.error}); se mantienen los datos anteriores.</p>}
+        {error && <p class="error" role="alert">{error}</p>}
+        <button type="button" class="btn secondary" disabled={busy} onClick={() => run({ method: "POST" }, "/inflation/refresh")}>
+          {busy ? "Actualizando…" : "Actualizar ahora"}
+        </button>
+        {adding && <InflationForm onCancel={() => setAdding(false)} onSave={async (b) => (await run({ method: "PUT", body: b })) && setAdding(false)} />}
+        <ul class="bars" style={{ marginTop: 12 }}>
+          {st &&
+            months.map((m) => {
+              const r = pick(m);
+              return (
+                <InflationRowView
+                  key={`${m}${r.kind}${r.pctBp}${r.source}`}
+                  row={r}
+                  onSave={(pctBp) => run({ method: "PUT", body: { month: r.month, kind: r.kind, pctBp } })}
+                />
+              );
+            })}
+        </ul>
+      </div>
+    </Section>
+  );
+}
+
+function InflationRowView({ row, onSave }: { row: InflationState["rows"][number]; onSave: (pctBp: number | null) => void }) {
+  const [v, setV] = useState(fmtPct(row.pctBp));
+  const bp = parsePct(v);
+  const dirty = bp !== null && bp !== row.pctBp;
+  return (
+    <li>
+      <span class="title">
+        {monthLabel(row.month)}{" "}
+        <span class={`badge ${row.kind === "rem" ? "gray" : ""}`}>{row.source === "manual" ? "a mano" : row.kind === "real" ? "IPC" : "esperada (REM)"}</span>
+      </span>
+      <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+        <input class="input" style={{ width: 84, height: 36 }} inputMode="decimal" aria-label={`Inflación de ${monthLabel(row.month)} en %`} value={v} onInput={(e) => setV(e.currentTarget.value)} />
+        %
+        {dirty && <button type="button" class="link" onClick={() => onSave(bp)}>Guardar</button>}
+        {!dirty && row.source === "manual" && <button type="button" class="link" onClick={() => onSave(null)}>Quitar</button>}
+      </span>
+    </li>
+  );
+}
+
+function InflationForm({ onSave, onCancel }: { onSave: (b: object) => Promise<unknown>; onCancel: () => void }) {
+  const [month, setMonth] = useState("");
+  const [kind, setKind] = useState<"real" | "rem">("real");
+  const [v, setV] = useState("");
+  return (
+    <FormShell onSave={async () => void (await onSave({ month, kind, pctBp: parsePct(v) }))} onCancel={onCancel}>
+      <div class="row">
+        <label class="field"><span>Mes</span><input class="input" type="month" required value={month} onInput={(e) => setMonth(e.currentTarget.value)} /></label>
+        <label class="field">
+          <span>Tipo</span>
+          <select class="input" value={kind} onChange={(e) => setKind(e.currentTarget.value as "real" | "rem")}>
+            <option value="real">IPC (real)</option>
+            <option value="rem">Esperada</option>
+          </select>
+        </label>
+      </div>
+      <label class="field"><span>Inflación del mes (%)</span><input class="input" inputMode="decimal" required placeholder="2,3" value={v} onInput={(e) => setV(e.currentTarget.value)} /></label>
+    </FormShell>
   );
 }

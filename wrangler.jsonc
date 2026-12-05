@@ -19,5 +19,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Inflation refresh. INDEC publishes CPI mid-month and the BCRA's REM survey comes out in the first days of the
+  // month; a daily check picks each one up within a day and costs two subrequests and almost no row writes.
+  "triggers": { "crons": ["0 13 * * *"] },
   "observability": { "enabled": true }
 }

@@ -14,7 +14,40 @@ export interface Account {
 }
 export interface Statement { month: string; closingDate: string; dueDate: string; overridden: boolean }
 export interface Group { id: number; name: string; essential: boolean }
-export interface Concept { id: number; name: string; groupId: number; kind: "gasto" | "ingreso" | "reintegro"; active: boolean }
+export interface Concept { id: number; name: string; groupId: number; kind: "gasto" | "ingreso" | "reintegro"; active: boolean; appliesNextMonth: boolean }
+export interface GroupTotal { groupId: number; name: string; essential: boolean; myShareCents: number; cashCents: number }
+export interface Summary {
+  month: string;
+  today: string;
+  kpis: {
+    disponibleCents: number;
+    invertidoCents: number;
+    prestadoCents: number;
+    gastoCents: number;
+    gastoPrevCents: number;
+    gastoChangeBp: number | null;
+    gastoRealChangeBp: number | null;
+    cpi: { pctBp: number; kind: "real" | "rem" } | null;
+    ingresosCents: number;
+    finDeMes: { cents: number; kind: "real" | "proyectado" };
+  };
+  summary: {
+    ingresosCents: number;
+    reintegrosCents: number;
+    gastosMyShareCents: number;
+    gastosCashCents: number;
+    essentialMyShareCents: number;
+    groups: GroupTotal[];
+    netCents: number;
+  };
+}
+export interface Projection { openingCents: number; months: { month: string; inCents: number; outCents: number; endCents: number }[]; firstNegative: string | null }
+export interface InflationState {
+  source: string;
+  checkedAt: string | null;
+  error: string | null;
+  rows: { month: string; kind: "real" | "rem"; pctBp: number; source: "bcra" | "manual" }[];
+}
 export interface Movement {
   id: number;
   kind: "gasto" | "ingreso" | "transfer" | "ajuste";

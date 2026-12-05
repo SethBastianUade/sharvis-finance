@@ -2,10 +2,11 @@ import "./styles.css";
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, errText, setUnauthorizedHandler } from "./api";
-import { navigate, onLinkClick, usePath } from "./router";
+import { onLinkClick, usePath } from "./router";
 import { Movimientos } from "./screens/Movimientos";
 import { Cargar } from "./screens/Cargar";
 import { Ajustes } from "./screens/Ajustes";
+import { Inicio } from "./screens/Inicio";
 
 type Me = { id: number; email: string };
 
@@ -31,7 +32,7 @@ function App() {
       ) : path === "/ajustes" ? (
         <Ajustes />
       ) : (
-        <Inicio email={me.email} onLogout={() => setMe(null)} />
+        <Inicio onLogout={() => setMe(null)} />
       )}
       <Nav path={path} />
     </div>
@@ -71,29 +72,6 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
         {error && <p class="error" role="alert">{error}</p>}
         <button class="btn block" disabled={busy}>{busy ? "Ingresando…" : "Ingresar"}</button>
       </form>
-    </main>
-  );
-}
-
-function Inicio({ email, onLogout }: { email: string; onLogout: () => void }) {
-  async function logout() {
-    await api("/logout", { method: "POST" }).catch(() => {});
-    onLogout();
-    navigate("/");
-  }
-  return (
-    <main class="screen">
-      <div class="top">
-        <h1>Inicio</h1>
-        <button class="link" onClick={logout}>Salir</button>
-      </div>
-      <section class="card">
-        <h2>Resumen</h2>
-        <p class="muted" style={{ margin: 0 }}>
-          Los indicadores (disponible, hasta cuándo te alcanza, vencimientos) llegan en la etapa (d). Mientras tanto podés cargar y revisar movimientos.
-        </p>
-      </section>
-      <p class="muted">Sesión iniciada como {email}</p>
     </main>
   );
 }

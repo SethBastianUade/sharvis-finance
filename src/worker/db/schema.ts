@@ -22,6 +22,7 @@ export const MOVEMENT_STATUSES = ["real", "previsto"] as const;
 export const SERIES_KINDS = ["cuotas", "repeticion"] as const;
 export const SOURCES = ["manual", "import"] as const;
 export const INFLATION_KINDS = ["real", "rem"] as const;
+export const INFLATION_SOURCES = ["bcra", "manual"] as const;
 
 /** Where money sits (bank, wallet, broker…) or how it is paid (credit card). */
 export const accounts = sqliteTable(
@@ -81,6 +82,8 @@ export const concepts = sqliteTable(
     groupId: integer("group_id").notNull().references(() => groups.id),
     kind: text("kind", { enum: CONCEPT_KINDS }).notNull(),
     active: integer("active", { mode: "boolean" }).notNull().default(true),
+    // The monthly summary counts it in the following month (salary paid at month end funds the next one).
+    appliesNextMonth: integer("applies_next_month", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [index("concepts_group_idx").on(t.groupId)],
 );
@@ -146,9 +149,18 @@ export const inflation = sqliteTable(
     month: text("month").notNull(), // YYYY-MM
     kind: text("kind", { enum: INFLATION_KINDS }).notNull(),
     pctBp: integer("pct_bp").notNull(),
+    // "manual" rows were typed by the user and are never overwritten by the automatic refresh.
+    source: text("source", { enum: INFLATION_SOURCES }).notNull().default("bcra"),
+    updatedAt: text("updated_at"),
   },
   (t) => [primaryKey({ columns: [t.month, t.kind] })],
 );
+
+/** Small key/value state, e.g. when the inflation refresh last ran and its last error. */
+export const appState = sqliteTable("app_state", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+});
 
 /* ---- Auth: one user, password set by a local script; no signup or reset endpoints. ---- */
 

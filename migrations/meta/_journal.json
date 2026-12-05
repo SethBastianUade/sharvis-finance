@@ -15,6 +15,13 @@
       "when": 1796500325846,
       "tag": "0001_card_closing_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796501387663,
+      "tag": "0002_stage_d_summary",
+      "breakpoints": true
     }
   ]
 }

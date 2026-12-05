@@ -5,11 +5,12 @@ import { CONCEPT_KINDS, concepts as t } from "../db/schema";
 import { db, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 
-const cols = { id: t.id, name: t.name, groupId: t.groupId, kind: t.kind, active: t.active };
+const cols = { id: t.id, name: t.name, groupId: t.groupId, kind: t.kind, active: t.active, appliesNextMonth: t.appliesNextMonth };
 const body = z.object({
   name: z.string().trim().min(1).max(80),
   groupId: z.number().int().positive(),
   kind: z.enum(CONCEPT_KINDS),
+  appliesNextMonth: z.boolean().optional(),
 });
 const patch = body.partial().extend({ active: z.boolean().optional() });
 

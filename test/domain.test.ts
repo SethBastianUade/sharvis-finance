@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { installmentDue, purchaseDateIn, statementDates, statementFor } from "../src/shared/cards";
 import { addDays, addMonths, isIsoDate, monthRange, weekday } from "../src/shared/dates";
-import { formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
+import { compactMoney, formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
 
 describe("dates", () => {
   it("adds months clamping to the end of shorter months", () => {
@@ -68,6 +68,13 @@ describe("money", () => {
     expect(parseMoney("abc")).toBeNull();
     expect(parseMoney("1,234")).toBeNull();
     expect(parseMoney("")).toBeNull();
+  });
+
+  it("shortens big amounts for the KPI numerals", () => {
+    expect(compactMoney(124530025)).toEqual({ value: "1,25", unit: "M" });
+    expect(compactMoney(1553000000)).toEqual({ value: "15,5", unit: "M" });
+    expect(compactMoney(41230000)).toEqual({ value: "412", unit: "k" });
+    expect(compactMoney(-5000)).toEqual({ value: "−50", unit: "" });
   });
 
   it("formats cents for display", () => {
