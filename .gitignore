@@ -1,0 +1,24 @@
+# dependencies / build
+node_modules/
+dist/
+.wrangler/
+*.tsbuildinfo
+
+# secrets (local dev vars for wrangler)
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# personal financial data: never commit (repo is public)
+*.xlsx
+*.xls
+*.csv
+import/out/
+
+# OS / editor
+.DS_Store
+.vscode/
+
+# local tooling config (absolute paths)
+.claude/

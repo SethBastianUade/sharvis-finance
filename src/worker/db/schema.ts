@@ -1,0 +1,171 @@
+import { sql } from "drizzle-orm";
+import {
+  type AnySQLiteColumn,
+  check,
+  index,
+  integer,
+  primaryKey,
+  sqliteTable,
+  text,
+} from "drizzle-orm/sqlite-core";
+
+// Conventions: money is integer cents, dates are ISO 8601 text (YYYY-MM-DD), timestamps are UTC ISO text.
+const timestamp = (name: string) => text(name).notNull().default(sql`(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))`);
+const createdAt = () => timestamp("created_at");
+
+export const CURRENCIES = ["ARS", "USD"] as const;
+export const ACCOUNT_KINDS = ["banco", "billetera", "efectivo", "broker", "tarjeta", "prestamos"] as const;
+export const BUCKETS = ["disponible", "invertido", "prestado"] as const;
+export const CONCEPT_KINDS = ["gasto", "ingreso", "reintegro"] as const;
+export const MOVEMENT_KINDS = ["gasto", "ingreso", "transfer", "ajuste"] as const;
+export const MOVEMENT_STATUSES = ["real", "previsto"] as const;
+export const SERIES_KINDS = ["cuotas", "repeticion"] as const;
+export const SOURCES = ["manual", "import"] as const;
+export const INFLATION_KINDS = ["real", "rem"] as const;
+
+/** Where money sits (bank, wallet, broker…) or how it is paid (credit card). */
+export const accounts = sqliteTable(
+  "accounts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull().unique(),
+    kind: text("kind", { enum: ACCOUNT_KINDS }).notNull(),
+    // A card holds no money of its own, so it has no bucket; its statement is paid from `paysFromAccountId`.
+    bucket: text("bucket", { enum: BUCKETS }),
+    currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
+    closingDay: integer("closing_day"),
+    dueDay: integer("due_day"),
+    paysFromAccountId: integer("pays_from_account_id").references((): AnySQLiteColumn => accounts.id),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+    createdAt: createdAt(),
+  },
+  // SQLite treats a CHECK that evaluates to NULL as passing, so nullable columns get an explicit IS NOT NULL.
+  (t) => [
+    check(
+      "accounts_card_shape",
+      sql`(${t.kind} = 'tarjeta' AND ${t.bucket} IS NULL AND ${t.closingDay} IS NOT NULL AND ${t.dueDay} IS NOT NULL
+            AND ${t.closingDay} BETWEEN 1 AND 31 AND ${t.dueDay} BETWEEN 1 AND 31)
+       OR (${t.kind} <> 'tarjeta' AND ${t.bucket} IS NOT NULL AND ${t.closingDay} IS NULL AND ${t.dueDay} IS NULL AND ${t.paysFromAccountId} IS NULL)`,
+    ),
+  ],
+);
+
+export const groups = sqliteTable("groups", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  name: text("name").notNull().unique(),
+  essential: integer("essential", { mode: "boolean" }).notNull().default(false),
+});
+
+/** Equivalent of the spreadsheet's categories. Deactivated, never deleted, so history keeps its labels. */
+export const concepts = sqliteTable(
+  "concepts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull().unique(),
+    groupId: integer("group_id").notNull().references(() => groups.id),
+    kind: text("kind", { enum: CONCEPT_KINDS }).notNull(),
+    active: integer("active", { mode: "boolean" }).notNull().default(true),
+  },
+  (t) => [index("concepts_group_idx").on(t.groupId)],
+);
+
+/** Links the rows of one card purchase in installments, or of a repeating movement. */
+export const series = sqliteTable("series", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  kind: text("kind", { enum: SERIES_KINDS }).notNull(),
+  // Number of rows; NULL = repeats with no end (only projected, never stored ahead).
+  total: integer("total"),
+  createdAt: createdAt(),
+});
+
+export const movements = sqliteTable(
+  "movements",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    kind: text("kind", { enum: MOVEMENT_KINDS }).notNull(),
+    status: text("status", { enum: MOVEMENT_STATUSES }).notNull().default("real"),
+    // When it happened (purchase date for cards).
+    date: text("date").notNull(),
+    // When the money actually moves: same as `date`, except card purchases, which move on the statement due date.
+    cashDate: text("cash_date").notNull(),
+    accountId: integer("account_id").notNull().references(() => accounts.id),
+    toAccountId: integer("to_account_id").references(() => accounts.id),
+    conceptId: integer("concept_id").references(() => concepts.id),
+    // Full amount, what the cash flow uses. Positive, except `ajuste`, which carries its sign.
+    amountCents: integer("amount_cents").notNull(),
+    // Expenses only: the user's own part (shared expense, or 0 when it is all someone else's).
+    myShareCents: integer("my_share_cents"),
+    currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
+    seriesId: integer("series_id").references(() => series.id),
+    seriesIndex: integer("series_index"),
+    note: text("note"),
+    source: text("source", { enum: SOURCES }).notNull().default("manual"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at").$onUpdate(() => new Date().toISOString().slice(0, 19) + "Z"),
+  },
+  (t) => [
+    index("movements_cash_date_idx").on(t.cashDate),
+    index("movements_date_idx").on(t.date),
+    index("movements_series_idx").on(t.seriesId),
+    index("movements_concept_idx").on(t.conceptId),
+    check(
+      "movements_kind_shape",
+      sql`(${t.kind} = 'transfer' AND ${t.toAccountId} IS NOT NULL AND ${t.toAccountId} <> ${t.accountId} AND ${t.conceptId} IS NULL)
+       OR (${t.kind} IN ('gasto', 'ingreso') AND ${t.toAccountId} IS NULL AND ${t.conceptId} IS NOT NULL)
+       OR (${t.kind} = 'ajuste' AND ${t.toAccountId} IS NULL)`,
+    ),
+    check("movements_amount_sign", sql`${t.kind} = 'ajuste' OR ${t.amountCents} > 0`),
+    check(
+      "movements_share",
+      sql`(${t.kind} = 'gasto' AND ${t.myShareCents} IS NOT NULL AND ${t.myShareCents} BETWEEN 0 AND ${t.amountCents}) OR (${t.kind} <> 'gasto' AND ${t.myShareCents} IS NULL)`,
+    ),
+    check("movements_series_pair", sql`(${t.seriesId} IS NULL) = (${t.seriesIndex} IS NULL)`),
+  ],
+);
+
+/** Monthly inflation in basis points (2.3% = 230): `real` for past months, `rem` (BCRA expectations) ahead. */
+export const inflation = sqliteTable(
+  "inflation",
+  {
+    month: text("month").notNull(), // YYYY-MM
+    kind: text("kind", { enum: INFLATION_KINDS }).notNull(),
+    pctBp: integer("pct_bp").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.month, t.kind] })],
+);
+
+/* ---- Auth: one user, password set by a local script; no signup or reset endpoints. ---- */
+
+export const users = sqliteTable("users", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  email: text("email").notNull().unique(),
+  // PBKDF2-SHA256 with per-user salt plus a pepper kept as a Worker secret.
+  passwordHash: text("password_hash").notNull(),
+  salt: text("salt").notNull(),
+  iterations: integer("iterations").notNull(),
+  createdAt: createdAt(),
+});
+
+export const sessions = sqliteTable(
+  "sessions",
+  {
+    // SHA-256 of the cookie token; the token itself is never stored.
+    tokenHash: text("token_hash").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: text("expires_at").notNull(),
+    userAgent: text("user_agent"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sessions_expires_idx").on(t.expiresAt)],
+);
+
+export const loginAttempts = sqliteTable(
+  "login_attempts",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    ip: text("ip").notNull(),
+    success: integer("success", { mode: "boolean" }).notNull(),
+    attemptedAt: timestamp("attempted_at"),
+  },
+  (t) => [index("login_attempts_at_idx").on(t.attemptedAt)],
+);
