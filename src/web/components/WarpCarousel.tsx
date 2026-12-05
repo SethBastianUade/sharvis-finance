@@ -1,5 +1,6 @@
 // @ts-nocheck — vendored third-party component (Warp Carousel by Louis Studios, via 21st.dev), kept close to the original;
-// it predates this repo's noUncheckedIndexedAccess. Only change: React comes from preact/compat.
+// it predates this repo's noUncheckedIndexedAccess. Local changes: React comes from preact/compat; back faces are drawn
+// readable instead of mirrored (faceYaw).
 // Warp Carousel by Louis Studios.
 // 140+ more hand-made React components at https://studios.lou15.com/?ref=21st-code
 
@@ -193,6 +194,13 @@ function poseAt(q0: number): Pose {
   const tp = Math.min(1, (a - G.qA) / LP);
   const psi = (2 * tp ** 3 - 3 * tp ** 2 + 1) * G.psiA + (tp ** 3 - 2 * tp ** 2 + tp) * LP * dps * bP + (-2 * tp ** 3 + 3 * tp ** 2) * Math.PI;
   return [s * (Hx - half * Math.cos(psi)), Hz - half * Math.sin(psi), s * psi];
+}
+
+/** Yaw to draw a card with: a card turned past edge-on shows its back, so draw it half a turn round (the same
+ * outline, texture flipped) and its copy reads the right way instead of mirrored. Facing is tested at the card
+ * centre, from the camera at the stage origin. */
+function faceYaw([x, z, psi]: Pose): number {
+  return (FOCAL + z) * Math.cos(psi) - x * Math.sin(psi) < 0 ? psi + Math.PI : psi;
 }
 
 /* Spin curve: ring progress over one autoplay step, in reference frames (30 fps). */
@@ -898,7 +906,8 @@ function drawFallback(
     return CH / 2 - CR + Math.sqrt(Math.max(0, CR * CR - Math.min(dx, CR) ** 2));
   };
   for (const it of items) {
-    const [cx, zb, psi] = it.pose;
+    const [cx, zb] = it.pose;
+    const psi = faceYaw(it.pose);
     const cv = canvases[it.layer];
     if (!cv) continue;
     const tpu = cv.width / CW;
@@ -1181,7 +1190,7 @@ export function WarpCarousel({
         const j = off + i;
         poseArr[j * 4] = s.pose[0];
         poseArr[j * 4 + 1] = s.pose[1];
-        poseArr[j * 4 + 2] = s.pose[2];
+        poseArr[j * 4 + 2] = faceYaw(s.pose);
         poseArr[j * 4 + 3] = s.layer;
         const gc = s.layer >= 0 ? glowCols[s.layer] : [255, 255, 255]; // ls:keep (unused slot)
         glowArr[j * 3] = gc[0] / 255;
