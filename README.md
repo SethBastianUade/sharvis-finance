@@ -13,7 +13,7 @@ App web personal de finanzas (gastos, cuotas de tarjeta, vencimientos y proyecci
 | (c) Import de la planilla histórica | ✅ |
 | (d) Resumen, proyección e inflación | ✅ |
 | (e) Vencimientos y semana a semana | ✅ |
-| (f) Deploy | pendiente |
+| (f) Deploy | ✅ (falta que cargues el secret y tu usuario: ver [Deploy](#deploy)) |
 
 ## Setup local
 
@@ -49,7 +49,7 @@ npm run set-password -- vos@ejemplo.com             # D1 local, toma AUTH_PEPPER
 AUTH_PEPPER=... npm run set-password -- vos@ejemplo.com --remote   # D1 de Cloudflare, mismo pepper que el secret
 ```
 
-`AUTH_PEPPER` es un secreto que se suma a cada contraseña antes de hashearla: si se filtrara la base, los hashes no sirven sin él. En local vive en `.dev.vars` (en `.gitignore`); en Cloudflare se carga con `wrangler secret put AUTH_PEPPER` (etapa f).
+`AUTH_PEPPER` es un secreto que se suma a cada contraseña antes de hashearla: si se filtrara la base, los hashes no sirven sin él. En local vive en `.dev.vars` (en `.gitignore`); en Cloudflare es un secret del Worker (ver [Deploy](#deploy)).
 
 ## API
 
@@ -145,7 +145,59 @@ Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldo
 
 ## Deploy
 
-Pendiente (etapa f). En resumen: `wrangler d1 create sharvis-finance`, copiar el `database_id` a `wrangler.jsonc`, `npm run db:migrate:remote`, cargar los secrets y `npm run deploy`.
+La app corre en Cloudflare Workers (plan gratuito) con su base D1 `sharvis-finance`. Cada push a `main` se publica solo vía Workers Builds.
+
+### Primera vez (ya hecho)
+
+```bash
+npx wrangler login                                   # OAuth en el navegador
+npx wrangler d1 create sharvis-finance               # copiar el database_id a wrangler.jsonc
+npm run db:migrate:remote                            # aplica migrations/ a la D1 remota
+npm run import                                       # genera import/out/import.sql desde la planilla
+npx wrangler d1 execute DB --remote --file import/out/import.sql
+```
+
+El `database_id` no es secreto: identifica la base, pero sin credenciales de la cuenta no sirve para nada, por eso está en `wrangler.jsonc` en el repo público.
+
+### Secret y usuario (lo corrés vos)
+
+1. Generar el pepper de producción, guardarlo en `.dev.vars.production` (en `.gitignore`) y cargarlo como secret del Worker, sin que pase por la pantalla:
+
+   ```bash
+   P=$(openssl rand -base64 32); printf 'AUTH_PEPPER=%s\n' "$P" > .dev.vars.production; printf '%s' "$P" | npx wrangler secret put AUTH_PEPPER; unset P
+   ```
+
+   **`.dev.vars.production` es la única copia del pepper de producción.** Guardalo también en tu gestor de contraseñas. Cloudflare no deja leer un secret una vez cargado: si perdés el archivo, `set-password` no puede generar un hash válido y hay que crear un pepper nuevo y volver a poner la contraseña.
+
+2. Crear tu usuario (pide la contraseña sin mostrarla):
+
+   ```bash
+   AUTH_PEPPER="$(cut -d= -f2- .dev.vars.production)" npm run set-password -- vos@ejemplo.com --remote
+   ```
+
+### Workers Builds (Cloudflare → Worker → Settings → Build)
+
+| Campo | Valor |
+|---|---|
+| Directorio raíz | `/` |
+| Comando de build | `npm run build:web` |
+| Comando de deploy | `npx wrangler d1 migrations apply DB --remote && npx wrangler deploy` |
+| Deploy de otras ramas | `npx wrangler versions upload` |
+
+Las migraciones van antes del deploy porque Cloudflare no las aplica solo; `migrations apply` es idempotente (solo corre las que no están en `d1_migrations`). **Todo push a `main` va a producción.** Para probar algo sin publicarlo, usá otra rama: queda como versión subida pero no activa.
+
+El cron de inflación (`triggers.crons` en `wrangler.jsonc`) corre todos los días a las 13:00 UTC.
+
+### Volver atrás
+
+```bash
+npx wrangler deployments list        # versiones publicadas
+npx wrangler rollback                # vuelve el código a la versión anterior
+npx wrangler d1 time-travel info DB  # la D1 guarda 30 días de historia
+npx wrangler d1 time-travel restore DB --timestamp=2026-12-05T20:00:00Z
+```
+
+Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni coordinar el reinicio, cada deploy es una versión inmutable y el rollback es instantáneo. La base se restaura a un punto en el tiempo sin dumps propios. Un rollback de código **no** deshace migraciones: si una migración rompe algo, hay que restaurar la D1 con Time Travel o escribir una migración nueva que lo corrija.
 
 ## Decisiones de diseño
 

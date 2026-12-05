@@ -15,7 +15,7 @@
       "binding": "DB",
       "database_name": "sharvis-finance",
       // Placeholder until stage (f): `wrangler d1 create sharvis-finance` prints the real id. Local dev ignores it.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "050e09f2-a8eb-4caf-86df-28dfff7d6c30",
       "migrations_dir": "migrations"
     }
   ],
