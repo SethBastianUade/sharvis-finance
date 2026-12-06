@@ -1,4 +1,4 @@
-// Inflation as reference only: the projection stays nominal. Rates are basis points per month (2.2% = 220).
+// Inflation: reference figures and, when the user opts in, inflating future recurring amounts. Rates are basis points per month (2.2% = 220).
 import { addMonth } from "./dates.ts";
 
 export interface InflationRow {
@@ -43,4 +43,57 @@ export function rateFor(month: string, rows: InflationRow[]): { pctBp: number; k
 export function realChangeBp(currentCents: number, previousCents: number, cpiBp: number | null): number | null {
   if (previousCents <= 0 || cpiBp === null) return null;
   return Math.round((currentCents / previousCents / (1 + cpiBp / 10_000) - 1) * 10_000);
+}
+
+/** Which future recurring amounts follow inflation (a per-user setting). */
+export const ADJUST_MODES = ["none", "gastos", "ingresos", "ambos"] as const;
+export type AdjustMode = (typeof ADJUST_MODES)[number];
+
+/**
+ * `baseCents` priced in `baseMonth`, carried to `targetMonth` by compounding each month after the base through the
+ * target (real CPI, else REM; a typed value already replaced the row). A month with no data counts as 0% and sets
+ * `missing`, so the UI can say "sin dato". Rounded to cents once, at the end.
+ */
+export function inflateAmount(baseCents: number, baseMonth: string, targetMonth: string, rows: InflationRow[]): { cents: number; factor: number; missing: boolean } {
+  let factor = 1, missing = false;
+  for (let m = addMonth(baseMonth, 1); m <= targetMonth; m = addMonth(m, 1)) {
+    const r = rateFor(m, rows);
+    if (r) factor *= 1 + r.pctBp / 10_000;
+    else missing = true;
+  }
+  return { cents: Math.round(baseCents * factor), factor, missing };
+}
+
+export interface Adjustable {
+  kind: string;
+  status: string;
+  date: string;
+  cashDate: string;
+  amountCents: number;
+  myShareCents: number | null;
+  seriesKind?: "cuotas" | "repeticion" | null;
+  virtual?: true;
+  /** Set when the amount was inflated: what it was before. */
+  nominalCents?: number;
+  inflationMissing?: boolean;
+}
+
+/**
+ * Inflates the future occurrences of monthly series ("todos los meses": virtual ones, and stored previsto rows of a
+ * repetition series) whose kind the mode covers. Real rows, card installments (cuotas), one-off previstos and
+ * anything due today or earlier keep their amount. `baseMonthOf` says in which month the copied amount was priced.
+ */
+export function adjustRows<T extends Adjustable>(rows: T[], mode: AdjustMode, inflationRows: InflationRow[], today: string, baseMonthOf: (r: T) => string | null): T[] {
+  if (mode === "none") return rows;
+  const kinds = mode === "ambos" ? ["gasto", "ingreso"] : [mode === "gastos" ? "gasto" : "ingreso"];
+  return rows.map((r) => {
+    if (r.status === "real" || r.cashDate <= today || !kinds.includes(r.kind) || !(r.virtual || r.seriesKind === "repeticion")) return r;
+    const base = baseMonthOf(r);
+    const target = r.date.slice(0, 7);
+    if (!base || target <= base) return r;
+    const { cents, factor, missing } = inflateAmount(r.amountCents, base, target, inflationRows);
+    if (cents === r.amountCents && !missing) return r;
+    const myShareCents = r.myShareCents === null ? null : Math.min(cents, Math.round(r.myShareCents * factor));
+    return { ...r, amountCents: cents, myShareCents, nominalCents: r.amountCents, inflationMissing: missing };
+  });
 }

@@ -19,6 +19,9 @@ export interface AgendaRow extends SummaryRow {
   /** Set on a card payment: the due date of the statement it pays. */
   statementDueDate?: IsoDate | null;
   virtual?: true;
+  /** Set when the user's inflation setting changed the amount: the amount before, and whether a month had no data. */
+  nominalCents?: number;
+  inflationMissing?: boolean;
 }
 
 export interface Line {

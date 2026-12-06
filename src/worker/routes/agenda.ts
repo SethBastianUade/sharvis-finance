@@ -72,8 +72,8 @@ export const agenda = new Hono<AppEnv>()
       paidMap(d, ctx.userId),
     ]);
     const unpaid = await unpaidRows(d, ctx, paid, today);
-    const due = dueItems(merge(stored, unpaid, ctx.virtual(until)), ctx.accs, bal.byBucket.disponible, today, until, paid);
-    return c.json({ today, until, openingCents: bal.byBucket.disponible, ...due });
+    const due = dueItems(ctx.adjust(merge(stored, unpaid, ctx.virtual(until)), today), ctx.accs, bal.byBucket.disponible, today, until, paid);
+    return c.json({ today, until, openingCents: bal.byBucket.disponible, inflationAdjust: ctx.inflationAdjust, ...due });
   })
 
   .get("/weeks", async (c) => {
@@ -88,7 +88,7 @@ export const agenda = new Hono<AppEnv>()
       rows(d, ctx.userId, or(and(gte(t.cashDate, from < today ? from : today), lte(t.cashDate, to)), and(eq(t.status, "previsto"), lt(t.cashDate, today)))),
       paidMap(d, ctx.userId),
     ]);
-    const all = merge(stored, await unpaidRows(d, ctx, paid, today), ctx.virtual(to));
+    const all = ctx.adjust(merge(stored, await unpaidRows(d, ctx, paid, today), ctx.virtual(to)), today);
     let opening: number;
     if (from <= today) {
       opening = (await balancesAt(d, ctx, addDays(from, -1))).byBucket.disponible;
@@ -101,7 +101,7 @@ export const agenda = new Hono<AppEnv>()
       .filter((l) => l.pending)
       .reduce((s, l) => s + l.pendingCents, 0);
     const blocks = weeklyBlocks(month, all, ctx.accs, opening, today, carried, paid);
-    return c.json({ month, today, openingCents: opening, blocks });
+    return c.json({ month, today, openingCents: opening, inflationAdjust: ctx.inflationAdjust, blocks });
   })
 
   .post("/confirm", async (c) => {

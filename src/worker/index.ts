@@ -13,6 +13,7 @@ import { concepts } from "./routes/concepts";
 import { groups } from "./routes/groups";
 import { inflationRoutes } from "./routes/inflation";
 import { movements } from "./routes/movements";
+import { settings } from "./routes/settings";
 import { summaryRoutes } from "./routes/summary";
 
 export const app = new Hono<AppEnv>().basePath("/api");
@@ -40,6 +41,7 @@ app.route("/movements", movements);
 app.route("/inflation", inflationRoutes);
 app.route("/", summaryRoutes);
 app.route("/agenda", agenda);
+app.route("/settings", settings);
 
 export default {
   fetch: app.fetch,

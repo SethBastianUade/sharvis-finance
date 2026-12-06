@@ -233,3 +233,16 @@ export const loginAttempts = sqliteTable(
   },
   (t) => [index("login_attempts_at_idx").on(t.attemptedAt)],
 );
+
+/** Per-user preferences; a missing row means the defaults. */
+export const userSettings = sqliteTable(
+  "user_settings",
+  {
+    userId: integer("user_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // Which future recurring amounts the projection inflates (see adjustRows in src/shared/inflation.ts).
+    inflationAdjust: text("inflation_adjust", { enum: ["none", "gastos", "ingresos", "ambos"] }).notNull().default("none"),
+  },
+  (t) => [check("user_settings_inflation_adjust", sql`${t.inflationAdjust} IN ('none', 'gastos', 'ingresos', 'ambos')`)],
+);

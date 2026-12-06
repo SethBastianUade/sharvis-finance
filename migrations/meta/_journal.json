@@ -43,6 +43,13 @@
       "when": 1796515127653,
       "tag": "0005_card_payments",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796519378885,
+      "tag": "0006_user_settings",
+      "breakpoints": true
     }
   ]
 }

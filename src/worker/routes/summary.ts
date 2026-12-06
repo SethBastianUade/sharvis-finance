@@ -6,13 +6,13 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addMonth, monthRange, todayAR, type IsoDate } from "../../shared/dates";
-import { rateFor, realChangeBp, type InflationRow } from "../../shared/inflation";
+import { adjustRows, rateFor, realChangeBp, type AdjustMode, type InflationRow } from "../../shared/inflation";
 import { cashDateFor } from "../../shared/movements";
-import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, type FlowRow, type SeriesRow } from "../../shared/summary";
+import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, summaryMonth, type FlowRow, type SeriesRow } from "../../shared/summary";
 import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
 import * as schema from "../db/schema";
-import { accounts, cardStatements, concepts, groups, inflation, movements as m, series, seriesSkips } from "../db/schema";
+import { accounts, cardStatements, concepts, groups, inflation, movements as m, series, seriesSkips, userSettings } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
 import { fail } from "../http";
 
@@ -68,12 +68,19 @@ export const expandableSeries = sql`${series.kind} = 'repeticion' AND (${series.
 
 /** Everything the Inicio and Agenda endpoints need for one user, loaded once. Inflation is shared by everyone. */
 export async function context(d: Db, userId: number) {
-  const [accs, statements, seriesRows, skips, infl] = await Promise.all([
+  const [accs, statements, seriesRows, skips, infl, setting, monthly] = await Promise.all([
     d.select().from(accounts).where(eq(accounts.userId, userId)),
     d.select().from(cardStatements).where(eq(cardStatements.userId, userId)),
     rows(d, userId, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries})`),
     d.select().from(seriesSkips).where(eq(seriesSkips.userId, userId)),
     d.select({ month: inflation.month, kind: inflation.kind, pctBp: inflation.pctBp }).from(inflation),
+    d.select({ mode: userSettings.inflationAdjust }).from(userSettings).where(eq(userSettings.userId, userId)).get(),
+    // Every stored row of the user's monthly series (index, month, status): where each copied amount was priced.
+    d
+      .select({ seriesId: m.seriesId, seriesIndex: m.seriesIndex, date: m.date, status: m.status })
+      .from(m)
+      .innerJoin(series, eq(series.id, m.seriesId))
+      .where(and(eq(m.userId, userId), eq(series.kind, "repeticion"))),
   ]);
   const overrides: Record<number, Overrides> = {};
   for (const s of statements) (overrides[s.accountId] ??= {})[s.month] = { closing: s.closingDate, due: s.dueDate };
@@ -84,13 +91,29 @@ export async function context(d: Db, userId: number) {
   };
   const skipSet = new Set(skips.map((k) => skipKey(k.seriesId, k.seriesIndex)));
   const stored = seriesRows as (AgendaRow & SeriesRow)[];
+  const mode: AdjustMode = setting?.mode ?? "none";
+  const bySeries = new Map<number, typeof monthly>();
+  for (const r of monthly) bySeries.set(r.seriesId!, [...(bySeries.get(r.seriesId!) ?? []), r]);
+  // A virtual occurrence copies the latest stored row; a stored previsto row of a fixed series keeps the amount of
+  // the latest confirmed month before it, or of the series' first month.
+  // shortcut: an edit "from this month on" re-prices later rows in the month edited, which is not tracked; the base stays the confirmed/first month.
+  const baseMonthOf = (r: AgendaRow) => {
+    const list = (bySeries.get(r.seriesId ?? -1) ?? []).sort((a, b) => a.seriesIndex! - b.seriesIndex!);
+    if (!list.length) return null;
+    if (r.virtual) return list.at(-1)!.date.slice(0, 7);
+    const confirmed = list.filter((x) => x.status === "real" && x.seriesIndex! < r.seriesIndex!).at(-1);
+    return (confirmed ?? list[0]!).date.slice(0, 7);
+  };
   return {
     userId,
     accs,
     overrides,
     inflation: infl as InflationRow[],
+    inflationAdjust: mode,
     /** Virtual occurrences (never stored, not skipped) with a cash date up to `until`, past ones included. */
     virtual: (until: IsoDate): AgendaRow[] => expandSeries(stored, skipSet, until, cashDateOf).map((r) => ({ ...r, id: null })),
+    /** Future recurring amounts inflated as the user's setting says; everything else unchanged. */
+    adjust: (list: AgendaRow[], today: IsoDate): AgendaRow[] => adjustRows(list, mode, infl as InflationRow[], today, baseMonthOf),
   };
 }
 
@@ -146,7 +169,21 @@ async function project(d: Db, ctx: Ctx, today: IsoDate, months: number) {
     balancesAt(d, ctx, today),
     rows(d, ctx.userId, and(lte(m.cashDate, until), or(gte(m.cashDate, `${addMonth(first, -1)}-01`), eq(m.status, "previsto")))),
   ]);
-  return { bal, months: projection([...stored, ...ctx.virtual(until)], ctx.accs, first, months, today) };
+  const all = ctx.adjust([...stored, ...ctx.virtual(until)], today);
+  // What inflation added to each month's net (ingresos up, gastos down), and whether a month lacked data.
+  const delta = new Map<string, { cents: number; missing: boolean }>();
+  for (const r of all) {
+    if (r.nominalCents === undefined) continue;
+    const k = summaryMonth(r), e = delta.get(k) ?? { cents: 0, missing: false };
+    e.cents += (r.kind === "ingreso" ? 1 : -1) * (r.amountCents - r.nominalCents);
+    e.missing ||= !!r.inflationMissing;
+    delta.set(k, e);
+  }
+  const ms = projection(all, ctx.accs, first, months, today).map((x) => {
+    const e = delta.get(x.month);
+    return { ...x, inflationDeltaCents: e?.cents ?? 0, inflationMissing: e?.missing ?? false };
+  });
+  return { bal, months: ms };
 }
 
 const monthQ = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional();
@@ -165,7 +202,7 @@ export const summaryRoutes = new Hono<AppEnv>()
     // Two months back: the previous month's summary can include salary paid the month before it.
     const from = `${addMonth(month, -2)}-01`;
     const stored = await rows(d, ctx.userId, and(gte(m.cashDate, from), lte(m.cashDate, to)));
-    const all = [...stored, ...ctx.virtual(to).filter((r) => r.cashDate >= from)];
+    const all = ctx.adjust([...stored, ...ctx.virtual(to).filter((r) => r.cashDate >= from)], today);
     const summary = monthlySummary(all, month);
     const previous = monthlySummary(all, addMonth(month, -1));
 
@@ -196,6 +233,9 @@ export const summaryRoutes = new Hono<AppEnv>()
         cpi,
         ingresosCents: summary.ingresosCents,
         finDeMes: end,
+        inflationAdjust: ctx.inflationAdjust,
+        // Some amount of this month was inflated (the UI tags the numbers).
+        adjusted: all.some((r) => r.nominalCents !== undefined && summaryMonth(r) === month),
       },
       summary,
     });
@@ -213,6 +253,7 @@ export const summaryRoutes = new Hono<AppEnv>()
       months: p.months.map((x) => ({ ...x, inCents: x.ingresosCents, outCents: x.egresosCents, endCents: x.netCents })),
       firstNegative,
       openingCents: p.bal.byBucket.disponible,
+      inflationAdjust: ctx.inflationAdjust,
     });
   })
   .get("/balances", async (c) => {
