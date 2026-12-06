@@ -8,6 +8,11 @@ const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "jul
 const short = (m: string) => MONTHS[Number(m.slice(5)) - 1]!;
 const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
 
+const ADJUSTED = { gastos: "Los gastos recurrentes", ingresos: "Los ingresos recurrentes", ambos: "Los gastos e ingresos recurrentes" } as const;
+
+/** Small tag next to a number that inflation changed; "sin dato" when a month in between had no figure. */
+export const InflTag = ({ missing }: { missing?: boolean }) => <span class="badge infl">{missing ? "ajustado · sin dato" : "ajustado por inflación"}</span>;
+
 /** 12 bars of each month's own net; months below zero in coral. Tapping a bar picks that month when onPick is given. */
 export function ProjectionChart({ p, picked, onPick }: { p: Projection; picked?: string | null; onPick?: (month: string) => void }) {
   const W = 360, H = 160, top = 10, bottom = 22;
@@ -20,7 +25,8 @@ export function ProjectionChart({ p, picked, onPick }: { p: Projection; picked?:
   return (
     <>
       <p class="muted" style={{ marginTop: 0 }}>
-        Lo que te queda cada mes por separado: entra menos sale, con las tarjetas que vencen ese mes. En pesos de hoy, sin inflación.{" "}
+        Lo que te queda cada mes por separado: entra menos sale, con las tarjetas que vencen ese mes.{" "}
+        {p.inflationAdjust && p.inflationAdjust !== "none" ? `${ADJUSTED[p.inflationAdjust]} ajustados por inflación.` : "En pesos de hoy, sin inflación."}{" "}
         {firstNeg ? <strong class="neg">En {long(firstNeg.month)} {firstNeg.month.slice(0, 4)} sale más de lo que entra.</strong> : "Ningún mes da negativo."}
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras: lo que queda cada mes">
@@ -73,7 +79,10 @@ export function Proyeccion() {
               return (
                 <li key={m.month}>
                   <button class="item" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : m.month)}>
-                    <span class="grow"><span class="title">{long(m.month)} {m.month.slice(0, 4)}</span></span>
+                    <span class="grow">
+                      <span class="title">{long(m.month)} {m.month.slice(0, 4)}</span>
+                      {m.inflationDeltaCents !== 0 && <InflTag missing={m.inflationMissing} />}
+                    </span>
                     <span class={`money ${m.netCents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(m.netCents)}</span>
                   </button>
                   {isOpen && (
@@ -82,6 +91,9 @@ export function Proyeccion() {
                       <div><span class="sub">Sale</span><strong>{formatMoney(m.egresosCents)}</strong></div>
                       <div><span class="sub">De eso, tarjetas</span><strong class="debt">{formatMoney(m.cardDuesCents)}</strong></div>
                       <div><span class="sub">Te queda</span><strong class={m.netCents < 0 ? "neg" : "pos"}>{formatMoney(m.netCents)}</strong></div>
+                      {m.inflationDeltaCents !== 0 && (
+                        <div><span class="sub">Sin ajustar</span><strong>{formatMoney(m.netCents - m.inflationDeltaCents)}</strong></div>
+                      )}
                     </div>
                   )}
                 </li>

@@ -159,6 +159,7 @@ button.item:active { background: rgba(140, 170, 255, 0.05); }
 .badge { display: inline-block; margin: 3px 0 0 8px; font-size: var(--fs-tiny); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-2); }
 .badge.gray { color: var(--violet); }
 .badge.red { color: var(--neg); }
+.badge.infl { color: var(--amber); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .totals > div { padding: 14px 0; }
 .totals > div:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--line); }

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { navigate } from "../router";
-import { api, errText, type Account, type Concept, type Group, type InflationState, type Statement } from "../api";
+import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
@@ -358,9 +358,8 @@ function Inflation() {
   return (
     <Section title="Inflación" onAdd={() => setAdding(true)}>
       <div class="card" style={{ marginTop: 0 }}>
-        <p class="muted" style={{ marginTop: 0 }}>
-          Solo como referencia: la proyección no se ajusta. Fuente: {st?.source ?? "…"}. Última consulta: {checked}
-        </p>
+        <AdjustPicker />
+        <p class="muted">Fuente: {st?.source ?? "…"}. Última consulta: {checked}</p>
         {st?.error && <p class="error" role="alert">La última actualización falló ({st.error}); se mantienen los datos anteriores.</p>}
         {error && <p class="error" role="alert">{error}</p>}
         <button type="button" class="btn secondary" disabled={busy} onClick={() => run({ method: "POST" }, "/inflation/refresh")}>
@@ -382,6 +381,45 @@ function Inflation() {
         </ul>
       </div>
     </Section>
+  );
+}
+
+const ADJUST: { value: InflationAdjust; label: string }[] = [
+  { value: "none", label: "Ninguno" },
+  { value: "gastos", label: "Solo gastos" },
+  { value: "ingresos", label: "Solo ingresos" },
+  { value: "ambos", label: "Ambos" },
+];
+
+/** Per-user: which future recurring amounts follow inflation in Inicio, Proyección and Agenda. */
+function AdjustPicker() {
+  const [mode, setMode] = useState<InflationAdjust | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => void api<{ inflationAdjust: InflationAdjust }>("/settings").then((s) => setMode(s.inflationAdjust), (e) => setError(errText(e))), []);
+  async function pick(v: InflationAdjust) {
+    const before = mode;
+    setMode(v);
+    setError("");
+    try {
+      await api("/settings", { method: "PUT", body: { inflationAdjust: v } });
+    } catch (e) {
+      setMode(before);
+      setError(errText(e));
+    }
+  }
+  return (
+    <div class="field" style={{ marginTop: 0 }}>
+      <span id="adj-l">Ajustar por inflación</span>
+      <div class="seg" role="group" aria-labelledby="adj-l">
+        {ADJUST.map((o) => (
+          <button key={o.value} type="button" aria-pressed={mode === o.value} disabled={mode === null} onClick={() => pick(o.value)}>
+            {o.label}
+          </button>
+        ))}
+      </div>
+      <p class="muted" style={{ margin: 0 }}>Ajusta los recurrentes futuros por la inflación (IPC real o REM). Cuotas y previstos puntuales no cambian.</p>
+      {error && <p class="error" role="alert">{error}</p>}
+    </div>
   );
 }
 

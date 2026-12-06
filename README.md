@@ -105,6 +105,8 @@ Un **Cron Trigger** (`triggers.crons` en `wrangler.jsonc`, todos los días a las
 
 Diario porque el INDEC publica a mitad de mes y el REM sale los primeros días: así cada dato entra a más tardar al día siguiente, por 2 subrequests y casi ninguna fila escrita (un valor que no cambió no se reescribe).
 
+**Ajuste por usuario** (Ajustes → Inflación: Ninguno / Solo gastos / Solo ingresos / Ambos, `GET/PUT /settings`, tabla `user_settings`). Por defecto no se ajusta nada. Si se activa, solo las ocurrencias **futuras** de series "todos los meses" del tipo elegido suben: el monto de la última fila guardada de la serie se capitaliza mes a mes, desde el mes siguiente hasta el de la ocurrencia, con la tasa de cada mes (carga manual > IPC real > REM), redondeando a centavos al final. Un mes sin dato cuenta 0% y se marca "sin dato". Cuotas, previstos puntuales y filas reales nunca cambian. Inicio, Proyección y Agenda muestran "ajustado por inflación" junto a lo que cambió.
+
 Si la API falla, quedan los datos anteriores y el error se muestra en Ajustes → Inflación. Ahí también está "Actualizar ahora" y se puede cargar un mes a mano. Un valor cargado a mano nunca lo pisa la actualización automática; si lo quitás, vuelve el publicado.
 
 Para probar el cron en local, `wrangler dev --test-scheduled` y después:

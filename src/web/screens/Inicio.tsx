@@ -39,7 +39,7 @@ function kpis(s: Summary): Kpi[] {
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
     { title: `Gasto de\n${long(m)}`, cents: k.gastoCents, footer: `Mi parte · ${vsPrev}${vsCpi}`, to: `/gastos?month=${m}` },
     { title: `Ingresos de\n${long(m)}`, cents: k.ingresosCents, footer: "Sin reintegros; el sueldo cuenta el mes que paga", to: `/movimientos?kind=ingreso&month=${m}` },
-    { title: `Te queda en\n${long(m)}`, cents: k.finDeMes.cents, footer: k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto", to: `/proyeccion?month=${m}` },
+    { title: `Te queda en\n${long(m)}`, cents: k.finDeMes.cents, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : ""), to: `/proyeccion?month=${m}` },
     { title: "Invertido", cents: k.invertidoCents, footer: "Brokers e inversiones", to: "/cuentas?bucket=invertido" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
   ];

@@ -30,6 +30,9 @@ export interface Summary {
     cpi: { pctBp: number; kind: "real" | "rem" } | null;
     ingresosCents: number;
     finDeMes: { cents: number; kind: "real" | "proyectado" };
+    inflationAdjust: InflationAdjust;
+    /** Some amount of this month was inflated by the user's setting. */
+    adjusted: boolean;
   };
   summary: {
     ingresosCents: number;
@@ -42,7 +45,15 @@ export interface Summary {
   };
 }
 /** Each month on its own: what comes in, what goes out (card dues apart) and what is left that month. Not cumulative. */
-export interface Projection { months: { month: string; ingresosCents: number; egresosCents: number; cardDuesCents: number; netCents: number; negative: boolean }[] }
+export interface Projection {
+  months: {
+    month: string; ingresosCents: number; egresosCents: number; cardDuesCents: number; netCents: number; negative: boolean;
+    /** What inflating recurring amounts added to the net (0 when off); `inflationMissing`: a month had no data. */
+    inflationDeltaCents: number; inflationMissing: boolean;
+  }[];
+  inflationAdjust: InflationAdjust;
+}
+export type InflationAdjust = "none" | "gastos" | "ingresos" | "ambos";
 export interface Balances {
   accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number }[];
   cards: { id: number; name: string; debtCents: number; nextDueDate: string | null; nextDueCents: number; paysFromAccountId: number | null }[];
@@ -100,6 +111,9 @@ export interface AgendaRow {
   conceptName: string | null;
   note: string | null;
   virtual?: true;
+  /** Set when the amount was inflated by the user's setting: the amount before. */
+  nominalCents?: number;
+  inflationMissing?: boolean;
 }
 export interface Line {
   key: string;

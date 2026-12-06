@@ -4,6 +4,7 @@ import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
 import { addMonth } from "../../shared/dates";
 import { formatMoney, parseMoney } from "../../shared/money";
+import { InflTag } from "./Proyeccion";
 import { api, errText, type Account, type AgendaRow, type Due, type Line, type Weeks } from "../api";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -62,6 +63,7 @@ function Badges({ line }: { line: Line }) {
           {!line.overdue && r.virtual && <span class="badge gray">estimado</span>}
           {!line.overdue && !r.virtual && r.status === "previsto" && <span class="badge gray">previsto</span>}
           {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
+          {r.nominalCents !== undefined && <InflTag missing={r.inflationMissing} />}
         </>
       )}
     </>
@@ -252,6 +254,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line:
       <p class="muted" style={{ marginTop: 0 }}>
         {line.overdue ? `Venció el ${shortDate(r.cashDate)}` : `Vence el ${shortDate(r.cashDate)}`}
         {r.virtual ? " · estimado de la serie mensual" : ""}
+        {r.nominalCents !== undefined ? ` · ajustado por inflación (sin ajustar: ${formatMoney(Math.abs(r.nominalCents))})` : ""}
         {card ? ` · se paga con el resumen` : ""}
       </p>
       <form onSubmit={confirm}>
