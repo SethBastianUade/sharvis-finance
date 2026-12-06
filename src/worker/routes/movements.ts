@@ -67,6 +67,8 @@ export async function resolveRefs(
   kind: Kind,
   refs: { accountId: number; toAccountId?: number | null; conceptId?: number | null },
   requireActive: boolean,
+  /** Only a card payment (a transfer linked to a statement) may go to a card. */
+  cardPayment = false,
 ) {
   const ids = [refs.accountId, ...(kind === "transfer" && refs.toAccountId ? [refs.toAccountId] : [])];
   const found = await d.select().from(accounts).where(and(inArray(accounts.id, ids), eq(accounts.userId, userId)));
@@ -79,8 +81,8 @@ export async function resolveRefs(
   if (kind === "transfer") {
     const to = found.find((a) => a.id === refs.toAccountId);
     if (!to || to.id === account.id) throw fail(400, "Elegí una cuenta destino distinta de la de origen");
-    // Card purchases already leave the paying account on the due date, so paying the statement again would count twice.
-    if (to.kind === "tarjeta") throw fail(400, "El pago de la tarjeta no se carga: sus gastos ya salen de la cuenta de pago al vencimiento");
+    // A payment must be linked to its statement, so Agenda knows what it covers; it is made from there.
+    if (to.kind === "tarjeta" && !cardPayment) throw fail(400, "El pago de una tarjeta se registra desde Agenda, en su resumen");
     // shortcut: one amount per movement, so no ARS↔USD transfers; add a second amount when exchange is needed.
     if (to.currency !== account.currency) throw fail(400, "Las transferencias entre monedas distintas todavía no están soportadas");
   }
@@ -121,7 +123,7 @@ export const movements = new Hono<AppEnv>()
         accountId: t.accountId, accountName: accounts.name, toAccountId: t.toAccountId, toAccountName: toAcc.name,
         conceptId: t.conceptId, conceptName: concepts.name, amountCents: t.amountCents, myShareCents: t.myShareCents,
         currency: t.currency, seriesId: t.seriesId, seriesIndex: t.seriesIndex, seriesTotal: series.total, seriesKind: series.kind,
-        note: t.note, source: t.source,
+        note: t.note, source: t.source, statementDueDate: t.statementDueDate,
       })
       .from(t)
       .innerJoin(accounts, eq(accounts.id, t.accountId))
@@ -195,7 +197,7 @@ export const movements = new Hono<AppEnv>()
       toAccountId: "toAccountId" in data ? data.toAccountId : m.toAccountId,
       conceptId: "conceptId" in data ? data.conceptId : m.conceptId,
     };
-    const account = await resolveRefs(d, userId, m.kind, refs, data.accountId !== undefined);
+    const account = await resolveRefs(d, userId, m.kind, refs, data.accountId !== undefined, m.statementDueDate !== null);
 
     const targets = future
       ? await d.select().from(t).where(and(eq(t.userId, userId), eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)))

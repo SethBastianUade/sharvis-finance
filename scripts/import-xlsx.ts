@@ -44,9 +44,10 @@ const sheets: Sheet[] = wb.SheetNames.map((name) => {
   return { name, rows };
 });
 
-const res = buildImport(sheets, mapping, todayAR());
+const today = todayAR();
+const res = buildImport(sheets, mapping, today);
 mkdirSync("import/out", { recursive: true });
-writeFileSync("import/out/import.sql", toSql(res, mapping, ownerSql(email)));
+writeFileSync("import/out/import.sql", toSql(res, mapping, ownerSql(email), today));
 writeFileSync("import/out/review.md", toReviewMd(res, (c) => formatMoney(c)));
 
 const count = (pick: (m: (typeof res.movements)[number]) => string) =>

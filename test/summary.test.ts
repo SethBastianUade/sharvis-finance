@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addMonths } from "../src/shared/dates";
 import { buildInflationRows, monthlyFromAnnualBp, parseBcra, rateFor, realChangeBp } from "../src/shared/inflation";
-import { balances, expandSeries, monthlySummary, projection, type AccountRow, type SeriesRow, type SummaryRow } from "../src/shared/summary";
+import { balances, expandSeries, monthlySummary, projection, statements, statementKey, type AccountRow, type SeriesRow, type SummaryRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
   { id: 1, kind: "banco", bucket: "disponible", currency: "ARS", paysFromAccountId: null },
@@ -18,11 +18,11 @@ const row = (o: Partial<SummaryRow>): SummaryRow => ({
 });
 
 describe("balances", () => {
-  it("charges card movements to the paying account and moves transfers between buckets", () => {
+  it("keeps card purchases on the card (a liability) and moves transfers between buckets", () => {
     const b = balances(
       [
         row({ kind: "ingreso", amountCents: 100_000, myShareCents: null, conceptKind: "ingreso" }),
-        row({ accountId: 3, amountCents: 30_000 }), // card expense → bank
+        row({ accountId: 3, amountCents: 30_000 }), // card purchase: debt on the card, no money account moves
         row({ kind: "transfer", toAccountId: 2, amountCents: 50_000, myShareCents: null }),
         row({ kind: "transfer", toAccountId: 5, amountCents: 5_000, myShareCents: null }),
         row({ kind: "ajuste", amountCents: -1_000, myShareCents: null }),
@@ -30,9 +30,33 @@ describe("balances", () => {
       ],
       accounts,
     );
-    expect(b.byAccount[1]).toBe(100_000 - 30_000 - 50_000 - 5_000 - 1_000);
-    expect(b.byAccount[3]).toBeUndefined();
-    expect(b.byBucket).toEqual({ disponible: 14_000, invertido: 50_000, prestado: 5_000 });
+    expect(b.byAccount[1]).toBe(100_000 - 50_000 - 5_000 - 1_000);
+    expect(b.byAccount[3]).toBe(-30_000);
+    expect(b.byBucket).toEqual({ disponible: 44_000, invertido: 50_000, prestado: 5_000 });
+  });
+
+  it("takes a statement payment from the account it was paid with", () => {
+    const pay = row({ kind: "transfer", accountId: 5, toAccountId: 3, amountCents: 20_000, myShareCents: null }); // paid from "prestado"? any account works
+    const b = balances([row({ accountId: 3, amountCents: 30_000 }), { ...pay, accountId: 1 }], accounts);
+    expect(b.byAccount[1]).toBe(-20_000);
+    expect(b.byAccount[3]).toBe(-10_000); // still owes 10.000
+    expect(b.byBucket.disponible).toBe(-20_000);
+  });
+});
+
+describe("statements", () => {
+  it("nets refunds on the card and subtracts partial payments", () => {
+    const rows = [
+      row({ accountId: 3, cashDate: "2026-12-08", amountCents: 3000 }),
+      row({ accountId: 3, cashDate: "2026-12-08", kind: "ingreso", conceptKind: "reintegro", myShareCents: null, amountCents: 500 }),
+      row({ accountId: 3, cashDate: "2027-01-08", amountCents: 700, status: "previsto" }),
+      row({ accountId: 1, cashDate: "2026-12-08", amountCents: 9999 }), // not a card
+    ];
+    const s = statements(rows, accounts, new Map([[statementKey(3, "2026-12-08"), 1000]]));
+    expect(s.map((x) => [x.dueDate, x.totalCents, x.paidCents, x.outstandingCents])).toEqual([
+      ["2026-12-08", 2500, 1000, 1500],
+      ["2027-01-08", 700, 0, 700],
+    ]);
   });
 });
 
@@ -78,22 +102,22 @@ describe("expandSeries", () => {
 });
 
 describe("projection", () => {
-  it("rolls Disponible forward and flags the first negative month", () => {
-    const future = [
-      row({ cashDate: "2026-12-10", amountCents: 80_000 }),
-      row({ accountId: 3, cashDate: "2027-01-08", amountCents: 50_000 }), // card installment → bank
-      row({ kind: "ingreso", cashDate: "2027-02-27", amountCents: 100_000, conceptKind: "ingreso", myShareCents: null }),
-      row({ kind: "transfer", accountId: 2, toAccountId: 1, cashDate: "2027-02-01", amountCents: 1_000, myShareCents: null }),
+  it("shows what is left each month on its own, card statements included in their due month", () => {
+    const rows = [
+      row({ cashDate: "2026-12-02", amountCents: 80_000 }), // already real this month: still part of December
+      row({ accountId: 3, cashDate: "2027-01-08", amountCents: 50_000 }), // card statement due in January
+      row({ kind: "ingreso", cashDate: "2027-02-02", amountCents: 100_000, conceptKind: "ingreso", myShareCents: null }),
+      row({ kind: "transfer", accountId: 2, toAccountId: 1, cashDate: "2027-02-01", amountCents: 1_000, myShareCents: null }), // not income
+      row({ kind: "transfer", accountId: 1, toAccountId: 3, cashDate: "2026-12-03", amountCents: 50_000, myShareCents: null }), // a payment: not an expense
       row({ cashDate: "2026-11-20", status: "previsto", amountCents: 5_000 }), // overdue → current month
       row({ cashDate: "2028-01-01", amountCents: 1 }), // beyond horizon
     ];
-    const p = projection(100_000, future, accounts, "2026-12", 3);
-    expect(p.months.map((m) => [m.month, m.inCents, m.outCents, m.endCents])).toEqual([
-      ["2026-12", 0, 85_000, 15_000],
-      ["2027-01", 0, 50_000, -35_000],
-      ["2027-02", 101_000, 0, 66_000],
+    const p = projection(rows, accounts, "2026-12", 3, "2026-12-05");
+    expect(p.map((m) => [m.month, m.ingresosCents, m.egresosCents, m.cardDuesCents, m.netCents, m.negative])).toEqual([
+      ["2026-12", 0, 85_000, 0, -85_000, true],
+      ["2027-01", 0, 50_000, 50_000, -50_000, true],
+      ["2027-02", 100_000, 0, 0, 100_000, false], // not added to the months before
     ]);
-    expect(p.firstNegative).toBe("2027-01");
   });
 });
 

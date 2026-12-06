@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { dueItems, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
-import { expandSeries, skipKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
+import { expandSeries, skipKey, statementKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
   { id: 1, kind: "banco", bucket: "disponible", currency: "ARS", paysFromAccountId: null },
@@ -61,9 +61,22 @@ describe("dueItems", () => {
       ["2026-12-10", ["movement"], -1500],
     ]);
     const statement = due.days[1]!.lines[0]!;
-    expect([statement.rows.length, statement.effectCents, statement.pendingCents, statement.overdue]).toEqual([2, -3000, -2000, false]);
+    // An unpaid statement weighs all it owes, real purchases included: they are paid on the due date.
+    expect([statement.rows.length, statement.effectCents, statement.pendingCents, statement.overdue, statement.outstandingCents]).toEqual([2, -3000, -3000, false, 3000]);
     expect(due.firstNegative).toBe("2026-12-10");
     expect(due.endCents).toBe(-1500);
+  });
+
+  it("lists an overdue statement until payments cover it, weighing only what is left", () => {
+    const rows = [
+      row({ accountId: 3, cashDate: "2026-11-08", amountCents: 4000 }),
+      row({ accountId: 3, cashDate: "2026-10-08", amountCents: 1000 }), // fully paid: gone
+      row({ accountId: 3, cashDate: "2026-12-08", amountCents: 2000 }), // paid early: listed as paid, weighs nothing
+    ];
+    const paid = new Map([[statementKey(3, "2026-11-08"), 2500], [statementKey(3, "2026-10-08"), 1000], [statementKey(3, "2026-12-08"), 2000]]);
+    const due = dueItems(rows, accounts, 10_000, today, "2026-12-31", paid);
+    expect(due.overdue.map((l) => [l.cashDate, l.outstandingCents, l.pendingCents])).toEqual([["2026-11-08", 1500, -1500]]);
+    expect(due.days.map((d) => [d.date, d.lines[0]!.paid, d.balanceCents])).toEqual([["2026-12-08", true, 8500]]);
   });
 
   it("says when the overdue items alone leave Disponible below zero", () => {
@@ -98,6 +111,15 @@ describe("weeklyBlocks", () => {
       [500, 4000, 0, 800],
     ]);
     expect(b[0]!.lines.map((l) => l.pending)).toEqual([false, true]);
+  });
+
+  it("counts a payment on its own day and a paid statement as nothing", () => {
+    const rows = [
+      row({ accountId: 3, cashDate: "2026-12-16", amountCents: 3000 }),
+      row({ kind: "transfer", toAccountId: 3, myShareCents: null, conceptKind: null, cashDate: "2026-12-09", amountCents: 3000, statementDueDate: "2026-12-16" }),
+    ];
+    const b = weeklyBlocks("2026-12", rows, accounts, 5000, "2026-12-20", 0, new Map([[statementKey(3, "2026-12-16"), 3000]]));
+    expect(b.map((x) => [x.outCents, x.endCents])).toEqual([[0, 5000], [3000, 2000], [0, 2000], [0, 2000]]);
   });
 
   it("does not count unconfirmed rows of a past month", () => {

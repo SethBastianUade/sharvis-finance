@@ -36,6 +36,13 @@
       "when": 1796512722757,
       "tag": "0004_multi_tenant",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796515127653,
+      "tag": "0005_card_payments",
+      "breakpoints": true
     }
   ]
 }

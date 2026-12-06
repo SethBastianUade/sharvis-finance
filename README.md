@@ -73,12 +73,13 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
 | `GET /summary?month=YYYY-MM` | Indicadores de Inicio y resumen del mes por grupo (esencial / no esencial) |
-| `GET /projection?months=12` | Disponible proyectado a fin de cada mes (nominal) y el primer mes en negativo |
+| `GET /projection?months=12` | Lo que queda cada mes por separado (nominal): `{months:[{month, ingresosCents, egresosCents, cardDuesCents, netCents, negative}]}` |
+| `GET /balances` | Saldo de cada cuenta, deuda y próximo vencimiento de cada tarjeta, Disponible total, lo que falta pagar de tarjetas y lo que queda después |
 | `GET /inflation` · `POST /inflation/refresh` | Inflación guardada, fuente, última consulta y último error; actualizar ahora |
 | `PUT /inflation` | Carga a mano un mes (`pctBp` en puntos básicos) o lo quita (`pctBp: null`) |
 | `GET /agenda/due?until=AAAA-MM-DD` | Vencidos sin confirmar y lo que vence hasta `until` (por defecto, fin del mes que viene), con el Disponible después de cada día |
 | `GET /agenda/weeks?month=YYYY-MM` | El mes en cuatro bloques (1–7, 8–14, 15–21, 22–fin) con Entra / Sale / Queda |
-| `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o un resumen de tarjeta (`{type:"statement", accountId, dueDate}`) |
+| `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o el pago de un resumen de tarjeta (`{type:"statement", accountId, dueDate, fromAccountId?, amountCents?, date?}`: sale de `fromAccountId`, por defecto la cuenta que paga la tarjeta; sin monto paga lo que falta) |
 | `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
 
 ## Migraciones
@@ -143,8 +144,8 @@ Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldo
 
 - **Vencimientos.** Arriba, los vencidos sin confirmar y su total pendiente. Después, todo lo que vence de hoy a fin del mes que viene, agrupado por día y con el Disponible que queda después de cada uno; se marca el primer día en negativo.
   - **Confirmar** (tocando el movimiento) lo pasa a real; antes se puede corregir el monto, la fecha y la cuenta. **Omitir** lo marca como que no pasó: deja de estar pendiente y sale de la proyección.
-  - **Una tarjeta es un renglón por resumen** ("Visa · vence 8 ene"). Al tocarlo se ven las compras y cuotas de ese resumen; desde el día del vencimiento, "Marcar pagado" confirma todo lo pendiente que tiene. Las compras reales con tarjeta ya cuentan solas en su vencimiento (es un débito automático): el botón es para las cuotas o cargos que quedaron como previstos.
-- **Semana a semana.** El mes en cuatro bloques (1–7, 8–14, 15–21 y 22 a fin de mes) con lo que entra y sale del Disponible y lo que queda al final de cada bloque, arrastrado del anterior. Los meses pasados arrancan del saldo real; los que vienen, del Disponible proyectado. Lo pendiente de una fecha que ya pasó se lista en su bloque marcado como vencido, pero se suma en el bloque de hoy, igual que en Vencimientos.
+  - **Una tarjeta es un renglón por resumen** ("Visa · vence 8 ene"). Al tocarlo se ven las compras y cuotas de ese resumen. "Pagar" registra el pago desde la cuenta que elijas (por defecto, la que paga la tarjeta), por todo lo que falta o por una parte, y confirma lo previsto del resumen. Hasta que se paga, el resumen pesa por todo lo que debe en su vencimiento (o hoy, si ya venció).
+- **Semana a semana.** El mes en cuatro bloques (1–7, 8–14, 15–21 y 22 a fin de mes) con lo que entra y sale del Disponible y lo que queda al final de cada bloque, arrastrado del anterior. Los meses pasados arrancan del saldo real; los que vienen, del Disponible que va quedando en Vencimientos. Lo pendiente de una fecha que ya pasó se lista en su bloque marcado como vencido, pero se suma en el bloque de hoy, igual que en Vencimientos.
 
 **Las repeticiones "todos los meses" no generan filas por adelantado.** Se guarda lo que se creó o confirmó; cada otro mes, desde el primero guardado, es una ocurrencia *virtual* que se calcula al leer (`expandSeries` en [`src/shared/summary.ts`](src/shared/summary.ts)), con la fecha contada desde el primer mes y el monto del último confirmado. Confirmar una ocurrencia inserta su fila real; omitirla la anota en `series_skips`; borrar un solo mes desde Movimientos también lo anota, para que no vuelva a aparecer como pendiente.
 
@@ -219,8 +220,14 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
   - Ingresos excluye los reintegros, que se muestran por separado.
   - El resultado del mes es ingresos + reintegros − total pagado. Transferencias y ajustes no cuentan.
   - Por eso, en los meses con compras de terceros o devoluciones dentro de un resumen, el total pagado y los reintegros dan más que en la planilla, que los neteaba; "mi parte" y el resultado coinciden.
-- **La proyección es nominal.**
-  - Parte del Disponible real de hoy y suma todo lo que se paga después: lo previsto, las cuotas de tarjeta por vencer y las repeticiones sin fin, que se guardan una vez y se expanden mes a mes.
+- **La tarjeta es una cuenta de deuda, y el pago es una transferencia explícita.**
+  - Una compra con tarjeta suma deuda en la tarjeta y no toca ninguna cuenta; la tarjeta no está en ningún bucket y no entra en el Disponible.
+  - Pagar un resumen es una transferencia de una cuenta a la tarjeta, ligada al resumen por `statement_due_date` (tarjeta + vencimiento). Es la única transferencia permitida hacia una tarjeta, y solo se hace desde Agenda.
+  - ¿Por qué no descontar sola la compra de la cuenta que paga, como antes? Porque la tarjeta se paga con la plata de todas las cuentas: hasta que pagás no se sabe de cuál sale, y un débito automático contra una cuenta fija la dejaba en negativo mientras las otras tenían plata. Con el pago explícito cada cuenta muestra lo que tiene de verdad, se puede pagar en partes y desde cuentas distintas, y queda registrado qué resumen se pagó. `pays_from_account_id` quedó solo como la cuenta sugerida.
+  - El Disponible total es la suma de las cuentas disponibles. Lo que falta pagar de los resúmenes (vencidos y el próximo) se muestra aparte y se resta del total en su vencimiento, en Agenda y en la proyección.
+  - La migración `0005` no movió ningún saldo: cada resumen vencido hasta el 5/12/2026 recibió su pago ("Pago resumen (histórico)") desde la cuenta que paga la tarjeta, por el total de sus compras reales, que es lo que la regla vieja ya había descontado. El import genera los mismos pagos.
+- **La proyección es nominal y muestra cada mes por separado.**
+  - Cada mes muestra lo que entra, lo que sale (los resúmenes de tarjeta en su mes de vencimiento) y lo que queda: ingresos + reintegros − egresos de ese mes, sin arrastrar el anterior. Lo previsto que ya venció cuenta en el mes actual. Las cuotas por vencer y las repeticiones sin fin se guardan una vez y se expanden mes a mes.
   - No se infla ningún monto. Ajustar sueldo y gastos por una inflación esperada mezcla un supuesto con tus datos, y el error se acumula 12 meses.
   - La inflación se muestra solo como referencia ("gastaste 0,9% más que el mes pasado, ajustado por inflación").
   - Todo en pesos: las cuentas en USD quedan afuera de los totales hasta que haga falta un tipo de cambio.

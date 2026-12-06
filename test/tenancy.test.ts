@@ -86,6 +86,40 @@ describe("multi-tenant isolation", () => {
     expect((await call(b, "POST", "/accounts", { name: "Amex", kind: "tarjeta", closingDay: 30, dueOffsetDays: 8, paysFromAccountId: bank })).status).toBe(400);
   });
 
+  it("pays a card statement from the chosen account, in parts, and only through Agenda", async () => {
+    const buy = (await call(a, "POST", "/movements", { kind: "gasto", date: "2026-11-20", accountId: card, conceptId: concept, amountCents: 30000 })).body.ids[0];
+    const { cash_date: due } = db.prepare("SELECT cash_date FROM movements WHERE id = ?").get(buy) as { cash_date: string };
+    const savings = (await call(a, "POST", "/accounts", { name: "Billetera", kind: "billetera", bucket: "disponible" })).body.id;
+    await call(a, "POST", "/movements", { kind: "transfer", date: "2026-12-01", accountId: bank, toAccountId: savings, amountCents: 100000 });
+
+    let bal = (await call(a, "GET", "/balances")).body;
+    expect(bal.cards).toEqual([expect.objectContaining({ id: card, debtCents: 30000, nextDueDate: due, nextDueCents: 30000, paysFromAccountId: bank })]);
+    expect(bal.totalDisponibleCents).toBe(500000); // the purchase does not touch any account
+    expect(bal.availableAfterCardsCents).toBe(bal.totalDisponibleCents - bal.cardsPendingCents);
+
+    // A transfer to a card outside a statement payment is refused.
+    expect((await call(a, "POST", "/movements", { kind: "transfer", date: "2026-12-01", accountId: bank, toAccountId: card, amountCents: 1 })).status).toBe(400);
+    // Someone else's account cannot pay it, nor can someone else pay A's card.
+    const bBank = (await call(b, "POST", "/accounts", { name: "Banco", kind: "banco", bucket: "disponible" })).body.id;
+    expect((await call(a, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due, fromAccountId: bBank })).status).toBe(400);
+    expect((await call(b, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due, fromAccountId: bBank })).status).toBe(400);
+    expect((await call(a, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due, fromAccountId: card })).status).toBe(400);
+
+    // Part from the wallet, the rest from the default account.
+    const part = await call(a, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due, fromAccountId: savings, amountCents: 10000 });
+    expect([part.status, part.body.outstandingCents]).toEqual([201, 20000]);
+    let item = (await call(a, "GET", `/agenda/due?until=${due}`)).body.days.flatMap((d: any) => d.lines).find((l: any) => l.type === "statement");
+    expect([item.outstandingCents, item.paid]).toEqual([20000, false]);
+    const rest = await call(a, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due });
+    expect([rest.status, rest.body.outstandingCents]).toEqual([201, 0]);
+    expect((await call(a, "POST", "/agenda/confirm", { type: "statement", accountId: card, dueDate: due })).status).toBe(409);
+
+    bal = (await call(a, "GET", "/balances")).body;
+    const byId = Object.fromEntries(bal.accounts.map((x: any) => [x.id, x.balanceCents]));
+    expect([byId[bank], byId[savings], bal.cards[0].debtCents, bal.cards[0].nextDueDate]).toEqual([500000 - 100000 - 20000, 100000 - 10000, 0, null]);
+    expect((await call(b, "GET", "/balances")).body.cards).toEqual([]);
+  });
+
   it("limits failed logins per email and per IP, not globally", async () => {
     const fail = db.prepare("INSERT INTO login_attempts (ip, email, success) VALUES (?, ?, 0)");
     for (let i = 0; i < 5; i++) fail.run("1.1.1.1", "a@x.test");

@@ -1,14 +1,14 @@
-// Inicio: KPIs, the month summary and the 12-month projection. Reads stay few and small: accounts, card
-// corrections, monthly series rows and skips, one range of movements and balances as SUM … GROUP BY (≈8 queries).
-// The Agenda routes reuse `context`, `rows` and `balancesAt` from here.
-import { and, eq, gt, gte, lte, or, sql, type SQL } from "drizzle-orm";
+// Inicio and Cuentas: KPIs, the month summary, the 12-month projection and per-account balances. Reads stay few and
+// small: accounts, card corrections, monthly series rows and skips, one range of movements and SUM … GROUP BY
+// aggregates (≈8 queries). The Agenda routes reuse `context`, `rows`, `balancesAt`, `paidMap` and `unpaidRows`.
+import { and, eq, gte, inArray, isNotNull, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
 import { addMonth, monthRange, todayAR, type IsoDate } from "../../shared/dates";
 import { rateFor, realChangeBp, type InflationRow } from "../../shared/inflation";
 import { cashDateFor } from "../../shared/movements";
-import { balances, expandSeries, monthlySummary, projection, skipKey, type FlowRow, type SeriesRow, type SummaryRow } from "../../shared/summary";
+import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, type FlowRow, type SeriesRow } from "../../shared/summary";
 import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
 import * as schema from "../db/schema";
@@ -41,6 +41,7 @@ const rowCols = {
   conceptId: m.conceptId,
   conceptName: concepts.name,
   note: m.note,
+  statementDueDate: m.statementDueDate,
 };
 
 type Raw = Omit<AgendaRow, "essential" | "appliesNextMonth"> & { essential: boolean | null; appliesNextMonth: boolean | null };
@@ -105,16 +106,47 @@ export async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
   return balances(agg as FlowRow[], ctx.accs);
 }
 
-/** Projection from today: rows due after today plus every pending row whose date passed (assumed to happen now). */
+/** Payments linked to each card statement (statementKey → cents), summed in SQL. */
+export async function paidMap(d: Db, userId: number): Promise<Map<string, number>> {
+  const agg = await d
+    .select({ cardId: m.toAccountId, due: m.statementDueDate, cents: sql<number>`sum(${m.amountCents})` })
+    .from(m)
+    .where(and(eq(m.userId, userId), isNotNull(m.statementDueDate)))
+    .groupBy(m.toAccountId, m.statementDueDate);
+  return new Map(agg.map((p) => [statementKey(p.cardId!, p.due!), p.cents]));
+}
+
+/**
+ * Rows of card statements due before `before` that payments don't cover yet, so an overdue statement shows (and
+ * weighs) in Agenda even when all its rows are real. Candidates come from one SUM … GROUP BY.
+ * shortcut: virtual monthly charges on a card are not part of this check (they show on their own as pending), and
+ * only the 40 most recent unpaid statements are read; enough unless years of statements go unpaid.
+ */
+export async function unpaidRows(d: Db, ctx: Ctx, paid: Map<string, number>, before: IsoDate): Promise<AgendaRow[]> {
+  const cards = ctx.accs.filter((a) => a.kind === "tarjeta").map((a) => a.id);
+  if (!cards.length) return [];
+  const agg = await d
+    .select({ cardId: m.accountId, due: m.cashDate, total: sql<number>`sum(CASE ${m.kind} WHEN 'gasto' THEN ${m.amountCents} WHEN 'ingreso' THEN -${m.amountCents} ELSE 0 END)` })
+    .from(m)
+    .where(and(eq(m.userId, ctx.userId), inArray(m.accountId, cards), lt(m.cashDate, before), eq(m.currency, "ARS")))
+    .groupBy(m.accountId, m.cashDate);
+  const owed = agg
+    .filter((s) => s.total - (paid.get(statementKey(s.cardId, s.due)) ?? 0) > 0)
+    .sort((a, b) => b.due.localeCompare(a.due))
+    .slice(0, 40);
+  if (!owed.length) return [];
+  return rows(d, ctx.userId, or(...owed.map((s) => and(eq(m.accountId, s.cardId), eq(m.cashDate, s.due)))));
+}
+
+/** Month-by-month net from the current month: every row from last month on (salary can count a month later) plus pending ones. */
 async function project(d: Db, ctx: Ctx, today: IsoDate, months: number) {
   const first = today.slice(0, 7);
   const until = monthRange(addMonth(first, months - 1)).to;
   const [bal, stored] = await Promise.all([
     balancesAt(d, ctx, today),
-    rows(d, ctx.userId, and(lte(m.cashDate, until), or(gt(m.cashDate, today), eq(m.status, "previsto")))),
+    rows(d, ctx.userId, and(lte(m.cashDate, until), or(gte(m.cashDate, `${addMonth(first, -1)}-01`), eq(m.status, "previsto")))),
   ]);
-  const future = [...stored, ...ctx.virtual(until)]; // virtual rows are never real, so all of them count
-  return { bal, ...projection(bal.byBucket.disponible, future, ctx.accs, first, months) };
+  return { bal, months: projection([...stored, ...ctx.virtual(until)], ctx.accs, first, months, today) };
 }
 
 const monthQ = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).optional();
@@ -137,18 +169,17 @@ export const summaryRoutes = new Hono<AppEnv>()
     const summary = monthlySummary(all, month);
     const previous = monthlySummary(all, addMonth(month, -1));
 
-    // End-of-month Disponible: real for past months, projected for this one and the ones ahead.
+    // What is left that month (its net, not a running balance): real for past months, projected from this one on.
     let end: { cents: number; kind: "real" | "proyectado" };
     let bal;
     if (month < current) {
-      const [now, then] = await Promise.all([balancesAt(d, ctx, today), balancesAt(d, ctx, to)]);
-      bal = now;
-      end = { cents: then.byBucket.disponible, kind: "real" };
+      bal = await balancesAt(d, ctx, today);
+      end = { cents: summary.netCents, kind: "real" };
     } else {
       const months = (Number(month.slice(0, 4)) - Number(current.slice(0, 4))) * 12 + Number(month.slice(5)) - Number(current.slice(5)) + 1;
       const p = await project(d, ctx, today, Math.min(months, 36));
       bal = p.bal;
-      end = { cents: p.months.at(-1)!.endCents, kind: "proyectado" };
+      end = { cents: p.months.at(-1)!.netCents, kind: "proyectado" };
     }
     const cpi = rateFor(month, ctx.inflation);
     return c.json({
@@ -176,6 +207,61 @@ export const summaryRoutes = new Hono<AppEnv>()
     const d = db(c);
     const ctx = await context(d, uid(c));
     const p = await project(d, ctx, todayAR(), months);
-    return c.json({ openingCents: p.bal.byBucket.disponible, months: p.months, firstNegative: p.firstNegative });
+    const firstNegative = p.months.find((x) => x.negative)?.month ?? null;
+    // inCents/outCents/endCents/openingCents/firstNegative: compat for the pre-redesign Inicio; drop once the UI reads netCents.
+    return c.json({
+      months: p.months.map((x) => ({ ...x, inCents: x.ingresosCents, outCents: x.egresosCents, endCents: x.netCents })),
+      firstNegative,
+      openingCents: p.bal.byBucket.disponible,
+    });
+  })
+  .get("/balances", async (c) => {
+    const today = todayAR();
+    const d = db(c);
+    const ctx = await context(d, uid(c));
+    const cards = ctx.accs.filter((a) => a.kind === "tarjeta");
+    const cardIds = cards.map((a) => a.id);
+    const until = monthRange(addMonth(today.slice(0, 7), 1)).to;
+    const [bal, paid, purchases, upcoming] = await Promise.all([
+      balancesAt(d, ctx, today),
+      paidMap(d, ctx.userId),
+      cardIds.length
+        ? d
+            .select({ cardId: m.accountId, cents: sql<number>`sum(CASE ${m.kind} WHEN 'gasto' THEN ${m.amountCents} WHEN 'ingreso' THEN -${m.amountCents} ELSE 0 END)` })
+            .from(m)
+            .where(and(eq(m.userId, ctx.userId), inArray(m.accountId, cardIds), lte(m.date, today), eq(m.currency, "ARS")))
+            .groupBy(m.accountId)
+        : [],
+      cardIds.length ? rows(d, ctx.userId, and(inArray(m.accountId, cardIds), gte(m.cashDate, today), lte(m.cashDate, until))) : [],
+    ]);
+    const owed = statements([...(await unpaidRows(d, ctx, paid, today)), ...upcoming, ...ctx.virtual(until).filter((r) => cardIds.includes(r.accountId))], ctx.accs, paid);
+    let cardsPendingCents = 0;
+    const cardList = cards.map((card) => {
+      const unpaid = owed.filter((s) => s.cardId === card.id && s.outstandingCents > 0);
+      // Pending now: every overdue statement plus the next one due.
+      const nextUpcoming = unpaid.find((s) => s.dueDate >= today);
+      cardsPendingCents += unpaid.filter((s) => s.dueDate < today || s === nextUpcoming).reduce((n, s) => n + s.outstandingCents, 0);
+      const payments = [...paid].filter(([k]) => k.startsWith(`${card.id}:`)).reduce((n, [, v]) => n + v, 0);
+      const bought = purchases.find((p) => p.cardId === card.id)?.cents ?? 0;
+      return {
+        id: card.id,
+        name: card.name,
+        debtCents: Math.max(0, bought - payments),
+        nextDueDate: unpaid[0]?.dueDate ?? null,
+        nextDueCents: unpaid[0]?.outstandingCents ?? 0,
+        paysFromAccountId: card.paysFromAccountId,
+      };
+    });
+    const accountList = ctx.accs
+      .filter((a) => a.kind !== "tarjeta" && a.active)
+      .map((a) => ({ id: a.id, name: a.name, kind: a.kind, bucket: a.bucket, currency: a.currency, balanceCents: bal.byAccount[a.id] ?? 0 }));
+    return c.json({
+      accounts: accountList,
+      cards: cardList,
+      buckets: bal.byBucket,
+      totalDisponibleCents: bal.byBucket.disponible,
+      cardsPendingCents,
+      availableAfterCardsCents: bal.byBucket.disponible - cardsPendingCents,
+    });
   });
 

@@ -1,8 +1,10 @@
 // Vencimientos and Semana a semana. Pure functions over rows already read (and expanded) by the Worker.
 // One rule everywhere (balances, projection, here): only "real" rows are in the balance; a pending row
-// (previsto or virtual) whose date passed is "vencido" and assumed to still happen today.
+// (previsto or virtual) whose date passed is "vencido" and assumed to still happen today. Card purchases never touch
+// an account: an unpaid statement takes what it still owes from the total on its due date, and a payment is a
+// transfer that counts on its own date.
 import { addDays, monthRange, type IsoDate } from "./dates.ts";
-import { effects, type AccountRow, type SummaryRow } from "./summary.ts";
+import { effects, statementAmount, statementKey, type AccountRow, type SummaryRow } from "./summary.ts";
 
 export interface AgendaRow extends SummaryRow {
   /** null = virtual occurrence of a monthly series (not stored yet). */
@@ -14,6 +16,8 @@ export interface AgendaRow extends SummaryRow {
   conceptId: number | null;
   conceptName: string | null;
   note: string | null;
+  /** Set on a card payment: the due date of the statement it pays. */
+  statementDueDate?: IsoDate | null;
   virtual?: true;
 }
 
@@ -24,39 +28,60 @@ export interface Line {
   cashDate: IsoDate;
   accountId: number;
   rows: AgendaRow[];
-  /** Signed effect on Disponible of every row in the line, and of the ones still unconfirmed. */
+  /** Signed effect on Disponible of every row in the line, and of the ones still unconfirmed (for a statement: what it still owes). */
   effectCents: number;
   pendingCents: number;
   pending: boolean;
   overdue: boolean;
+  /** Statements only: purchases minus refunds, what linked payments cover, and what is left. */
+  totalCents?: number;
+  paidCents?: number;
+  outstandingCents?: number;
+  paid?: boolean;
 }
 
 export const isPending = (r: AgendaRow) => r.status !== "real";
 
 function disponibleEffect(r: AgendaRow, accounts: Map<number, AccountRow>): number {
   let sum = 0;
-  for (const [id, delta] of effects(r, accounts)) if (accounts.get(id)?.bucket === "disponible") sum += delta;
+  for (const [id, delta] of effects(r)) if (accounts.get(id)?.bucket === "disponible") sum += delta;
   return sum;
 }
 
-/** Groups rows into lines: card rows with the same due date collapse into one statement line. Sorted by date. */
-export function toLines(rows: AgendaRow[], accounts: AccountRow[], today: IsoDate): Line[] {
+/**
+ * Groups rows into lines: card rows with the same due date collapse into one statement line, which is pending while
+ * payments (`paid`, by statementKey) don't cover it and then weighs only what it still owes. Sorted by date.
+ */
+export function toLines(rows: AgendaRow[], accounts: AccountRow[], today: IsoDate, paid: Map<string, number> = new Map()): Line[] {
   const map = new Map(accounts.map((a) => [a.id, a]));
   const lines = new Map<string, Line>();
   for (const r of rows) {
     if (r.currency !== "ARS") continue; // shortcut: ARS only, like summary.ts
     const card = map.get(r.accountId)?.kind === "tarjeta";
     const key = card ? `s:${r.accountId}:${r.cashDate}` : r.id !== null ? `m:${r.id}` : `v:${r.seriesId}:${r.seriesIndex}`;
-    const l = lines.get(key) ?? { key, type: card ? "statement" : "movement", cashDate: r.cashDate, accountId: r.accountId, rows: [], effectCents: 0, pendingCents: 0, pending: false, overdue: false };
-    const e = disponibleEffect(r, map);
+    const l = lines.get(key) ?? { key, type: card ? "statement" : "movement", cashDate: r.cashDate, accountId: r.accountId, rows: [], effectCents: 0, pendingCents: 0, pending: false, overdue: false, ...(card && { totalCents: 0 }) };
     l.rows.push(r);
+    lines.set(key, l);
+    if (card) {
+      l.totalCents! += statementAmount(r);
+      continue;
+    }
+    const e = disponibleEffect(r, map);
     l.effectCents += e;
     if (isPending(r)) {
       l.pendingCents += e;
       l.pending = true;
       l.overdue = r.cashDate < today;
     }
-    lines.set(key, l);
+  }
+  for (const l of lines.values()) {
+    if (l.type !== "statement") continue;
+    l.paidCents = paid.get(statementKey(l.accountId, l.cashDate)) ?? 0;
+    l.outstandingCents = Math.max(0, l.totalCents! - l.paidCents);
+    l.paid = l.outstandingCents === 0;
+    l.pending = !l.paid;
+    l.effectCents = l.pendingCents = -l.outstandingCents;
+    l.overdue = l.pending && l.cashDate < today;
   }
   return [...lines.values()].sort((a, b) => a.cashDate.localeCompare(b.cashDate) || a.key.localeCompare(b.key));
 }
@@ -81,15 +106,14 @@ export interface Due {
  * Overdue pending lines first, then everything due from today to `until`, with Disponible running from
  * `openingCents` (today's real balance, which already includes real rows due today).
  */
-export function dueItems(rows: AgendaRow[], accounts: AccountRow[], openingCents: number, today: IsoDate, until: IsoDate): Due {
-  const overdueRows = rows.filter((r) => isPending(r) && r.cashDate < today);
-  const upcomingRows = rows.filter((r) => r.cashDate <= until && (r.cashDate > today || (r.cashDate === today && isPending(r))));
-  const overdue = toLines(overdueRows, accounts, today);
+export function dueItems(rows: AgendaRow[], accounts: AccountRow[], openingCents: number, today: IsoDate, until: IsoDate, paid: Map<string, number> = new Map()): Due {
+  const lines = toLines(rows.filter((r) => r.cashDate <= until), accounts, today, paid);
+  const overdue = lines.filter((l) => l.pending && l.cashDate < today);
   const pendienteCents = overdue.reduce((s, l) => s + l.pendingCents, 0);
   let bal = openingCents + pendienteCents;
   let firstNegative: Due["firstNegative"] = overdue.length && bal < 0 ? "vencidos" : null;
   const byDay = new Map<IsoDate, Line[]>();
-  for (const l of toLines(upcomingRows, accounts, today)) byDay.set(l.cashDate, [...(byDay.get(l.cashDate) ?? []), l]);
+  for (const l of lines.filter((l) => l.cashDate > today || (l.cashDate === today && l.pending))) byDay.set(l.cashDate, [...(byDay.get(l.cashDate) ?? []), l]);
   const days: DueDay[] = [];
   for (const [date, lines] of byDay) {
     bal += lines.reduce((s, l) => s + l.effectCents, 0);
@@ -117,26 +141,23 @@ export interface Block {
  * Pending rows whose date passed are listed in their block but counted on today's, so the balance never
  * includes something that has not been confirmed as already happened.
  */
-export function weeklyBlocks(month: string, rows: AgendaRow[], accounts: AccountRow[], openingCents: number, today: IsoDate, carriedPendingCents = 0): Block[] {
+export function weeklyBlocks(month: string, rows: AgendaRow[], accounts: AccountRow[], openingCents: number, today: IsoDate, carriedPendingCents = 0, paid: Map<string, number> = new Map()): Block[] {
   const { from, to } = monthRange(month);
   const starts = [from, addDays(from, 7), addDays(from, 14), addDays(from, 21)];
   const blocks: Block[] = starts.map((s, i) => ({ from: s, to: i < 3 ? addDays(s, 6) : to, inCents: 0, outCents: 0, pendingCents: 0, endCents: 0, lines: [] }));
   const at = (d: IsoDate) => blocks[Math.min(3, Math.floor((Number(d.slice(8)) - 1) / 7))]!;
-  const map = new Map(accounts.map((a) => [a.id, a]));
   const todayBlock = today >= from && today <= to ? at(today) : null;
   if (todayBlock) todayBlock.pendingCents += carriedPendingCents;
-  for (const r of rows) {
-    if (r.currency !== "ARS" || r.cashDate < from || r.cashDate > to) continue;
-    const e = disponibleEffect(r, map);
-    if (isPending(r) && r.cashDate < today) {
-      if (todayBlock) todayBlock.pendingCents += e;
+  for (const l of toLines(rows.filter((r) => r.cashDate >= from && r.cashDate <= to), accounts, today, paid)) {
+    const b = at(l.cashDate);
+    b.lines.push(l);
+    if (l.pending && l.cashDate < today) {
+      if (todayBlock) todayBlock.pendingCents += l.pendingCents;
       continue;
     }
-    const b = at(r.cashDate);
-    if (e > 0) b.inCents += e;
-    else b.outCents -= e;
+    if (l.effectCents > 0) b.inCents += l.effectCents;
+    else b.outCents -= l.effectCents;
   }
-  for (const l of toLines(rows.filter((r) => r.cashDate >= from && r.cashDate <= to), accounts, today)) at(l.cashDate).lines.push(l);
   let bal = openingCents;
   for (const b of blocks) {
     bal += b.inCents - b.outCents + b.pendingCents;

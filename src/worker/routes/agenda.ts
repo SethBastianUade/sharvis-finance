@@ -1,18 +1,19 @@
 // Agenda: Vencimientos (overdue + upcoming, card statements as one line) and Semana a semana, plus confirming
-// or skipping what was expected. Same balance rule as Inicio: only real rows count; overdue pending ones are
-// assumed to happen today.
+// or skipping what was expected and paying card statements. Same balance rule as Inicio: only real rows count;
+// overdue pending ones (and unpaid statements) are assumed to happen today.
 import { and, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { dueItems, isPending, toLines, weeklyBlocks } from "../../shared/agenda";
+import { dueItems, toLines, weeklyBlocks, type AgendaRow } from "../../shared/agenda";
 import { addDays, addMonth, addMonths, isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { cashDateFor, patchRow } from "../../shared/movements";
+import { statementAmount, statementKey } from "../../shared/summary";
 import { accounts, CURRENCIES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
 import { db, uid, type AppEnv } from "../env";
 import { fail, parseBody } from "../http";
 import { resolveRefs } from "./movements";
-import { balancesAt, context, rows, type Db } from "./summary";
+import { balancesAt, context, paidMap, rows, unpaidRows, type Db } from "./summary";
 
 const iso = z.string().refine(isIsoDate, "Fecha inválida (AAAA-MM-DD)");
 const id = z.number().int().positive();
@@ -24,7 +25,9 @@ const corrections = {
 const confirmBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("row"), id, ...corrections }),
   z.object({ type: z.literal("virtual"), seriesId: id, seriesIndex: id, ...corrections }),
-  z.object({ type: z.literal("statement"), accountId: id, dueDate: iso }),
+  // Paying a card statement: a transfer from `fromAccountId` (default: the card's paying account) for `amountCents`
+  // (default: what it still owes), on `date` (default: today).
+  z.object({ type: z.literal("statement"), accountId: id, dueDate: iso, fromAccountId: id.optional(), amountCents: z.number().int().positive().optional(), date: iso.optional() }),
 ]);
 const skipBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("row"), id }),
@@ -49,6 +52,12 @@ async function seriesMonth(d: Db, userId: number, seriesId: number, index: numbe
   return { first, latest, total, count: found.length };
 }
 
+/** Stored rows plus extra ones (unpaid past statements, virtual occurrences), each stored row once. */
+function merge(stored: AgendaRow[], unpaid: AgendaRow[], virtual: AgendaRow[]): AgendaRow[] {
+  const seen = new Set(stored.map((r) => r.id));
+  return [...stored, ...unpaid.filter((r) => !seen.has(r.id)), ...virtual];
+}
+
 export const agenda = new Hono<AppEnv>()
   .get("/due", async (c) => {
     const today = todayAR();
@@ -57,11 +66,13 @@ export const agenda = new Hono<AppEnv>()
     const until = q ?? monthRange(addMonth(today.slice(0, 7), 1)).to; // through the end of next month
     const d = db(c);
     const ctx = await context(d, uid(c));
-    const [bal, stored] = await Promise.all([
+    const [bal, stored, paid] = await Promise.all([
       balancesAt(d, ctx, today),
       rows(d, ctx.userId, or(and(eq(t.status, "previsto"), lt(t.cashDate, today)), and(gte(t.cashDate, today), lte(t.cashDate, until)))),
+      paidMap(d, ctx.userId),
     ]);
-    const due = dueItems([...stored, ...ctx.virtual(until)], ctx.accs, bal.byBucket.disponible, today, until);
+    const unpaid = await unpaidRows(d, ctx, paid, today);
+    const due = dueItems(merge(stored, unpaid, ctx.virtual(until)), ctx.accs, bal.byBucket.disponible, today, until, paid);
     return c.json({ today, until, openingCents: bal.byBucket.disponible, ...due });
   })
 
@@ -73,22 +84,23 @@ export const agenda = new Hono<AppEnv>()
     const { from, to } = monthRange(month);
     const d = db(c);
     const ctx = await context(d, uid(c));
-    const stored = await rows(
-      d,
-      ctx.userId,
-      or(and(gte(t.cashDate, from < today ? from : today), lte(t.cashDate, to)), and(eq(t.status, "previsto"), lt(t.cashDate, today))),
-    );
-    const all = [...stored, ...ctx.virtual(to)];
+    const [stored, paid] = await Promise.all([
+      rows(d, ctx.userId, or(and(gte(t.cashDate, from < today ? from : today), lte(t.cashDate, to)), and(eq(t.status, "previsto"), lt(t.cashDate, today)))),
+      paidMap(d, ctx.userId),
+    ]);
+    const all = merge(stored, await unpaidRows(d, ctx, paid, today), ctx.virtual(to));
     let opening: number;
     if (from <= today) {
       opening = (await balancesAt(d, ctx, addDays(from, -1))).byBucket.disponible;
     } else {
       // A month ahead starts where the running Disponible of Vencimientos would be the day before.
       const now = (await balancesAt(d, ctx, today)).byBucket.disponible;
-      opening = dueItems(all, ctx.accs, now, today, addDays(from, -1)).endCents;
+      opening = dueItems(all, ctx.accs, now, today, addDays(from, -1), paid).endCents;
     }
-    const carried = toLines(all.filter((r) => isPending(r) && r.cashDate < from && r.cashDate < today), ctx.accs, today).reduce((s, l) => s + l.pendingCents, 0);
-    const blocks = weeklyBlocks(month, all, ctx.accs, opening, today, carried);
+    const carried = toLines(all.filter((r) => r.cashDate < from && r.cashDate < today), ctx.accs, today, paid)
+      .filter((l) => l.pending)
+      .reduce((s, l) => s + l.pendingCents, 0);
+    const blocks = weeklyBlocks(month, all, ctx.accs, opening, today, carried, paid);
     return c.json({ month, today, openingCents: opening, blocks });
   })
 
@@ -130,14 +142,33 @@ export const agenda = new Hono<AppEnv>()
       return c.json({ confirmed: 1, id: row!.id }, 201);
     }
 
-    // A card statement: every pending row due that day on that card, virtual monthly charges included.
-    if (body.dueDate > todayAR()) throw fail(400, "Un resumen se marca pagado desde el día de su vencimiento");
-    const card = await d.select().from(accounts).where(and(eq(accounts.id, body.accountId), eq(accounts.userId, userId))).get();
-    if (!card || card.kind !== "tarjeta") throw fail(400, "Esa cuenta no es una tarjeta");
+    // A card statement: a payment transfer linked to it, and every pending row due that day on that card (virtual
+    // monthly charges included) becomes real.
     const ctx = await context(d, userId);
+    const card = ctx.accs.find((a) => a.id === body.accountId);
+    if (!card || card.kind !== "tarjeta") throw fail(400, "Esa cuenta no es una tarjeta");
+    const from = ctx.accs.find((a) => a.id === (body.fromAccountId ?? card.paysFromAccountId));
+    if (!from || from.kind === "tarjeta") throw fail(400, "Elegí la cuenta (que no sea una tarjeta) de la que salió el pago");
+    if (body.fromAccountId !== undefined && !from.active) throw fail(400, "La cuenta está desactivada");
+    if (from.currency !== card.currency) throw fail(400, "La cuenta de pago tiene que ser de la misma moneda que la tarjeta");
     const virtual = ctx.virtual(body.dueDate).filter((r) => r.accountId === card.id && r.cashDate === body.dueDate);
+    const [stored, paid] = await Promise.all([
+      d.select({ kind: t.kind, amountCents: t.amountCents }).from(t).where(and(eq(t.userId, userId), eq(t.accountId, card.id), eq(t.cashDate, body.dueDate))),
+      paidMap(d, userId),
+    ]);
+    const total = [...stored, ...virtual].reduce((n, r) => n + statementAmount(r), 0);
+    const owed = Math.max(0, total - (paid.get(statementKey(card.id, body.dueDate)) ?? 0));
+    // shortcut: partial payments just leave the rest owed; no minimum-payment or interest handling.
+    const amount = body.amountCents ?? owed;
+    if (!stored.length && !virtual.length) throw fail(409, "No hay nada en ese resumen");
+    if (amount <= 0) throw fail(409, "Ese resumen ya está pago");
+    const date = body.date ?? todayAR();
     const ops = [
-      d.update(t).set({ status: "real" }).where(and(eq(t.accountId, card.id), eq(t.cashDate, body.dueDate), eq(t.status, "previsto"))).returning({ id: t.id }),
+      d.insert(t).values({
+        userId, kind: "transfer", status: "real", date, cashDate: date, accountId: from.id, toAccountId: card.id, amountCents: amount,
+        currency: card.currency, note: "Pago resumen", source: "manual", statementDueDate: body.dueDate,
+      }).returning({ id: t.id }),
+      d.update(t).set({ status: "real" }).where(and(eq(t.userId, userId), eq(t.accountId, card.id), eq(t.cashDate, body.dueDate), eq(t.status, "previsto"))).returning({ id: t.id }),
       ...virtual.map((r) =>
         d.insert(t).values({
           userId, kind: r.kind, status: "real", date: r.date, cashDate: r.cashDate, accountId: r.accountId, toAccountId: r.toAccountId, conceptId: r.conceptId,
@@ -145,10 +176,8 @@ export const agenda = new Hono<AppEnv>()
         }).returning({ id: t.id }),
       ),
     ];
-    const results = await d.batch(ops as [(typeof ops)[0], ...typeof ops]);
-    const n = results.reduce((s, r) => s + r.length, 0);
-    if (n === 0) throw fail(409, "No hay nada pendiente en ese resumen");
-    return c.json({ confirmed: n });
+    const [payment, ...confirmed] = await d.batch(ops as [(typeof ops)[0], ...typeof ops]);
+    return c.json({ paymentId: payment[0]!.id, confirmed: confirmed.reduce((s, r) => s + r.length, 0), outstandingCents: Math.max(0, owed - amount) }, 201);
   })
 
   .post("/skip", async (c) => {

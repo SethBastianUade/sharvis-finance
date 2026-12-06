@@ -36,7 +36,8 @@ export const accounts = sqliteTable(
     userId: owner(),
     name: text("name").notNull(),
     kind: text("kind", { enum: ACCOUNT_KINDS }).notNull(),
-    // A card holds no money of its own, so it has no bucket; its statement is paid from `paysFromAccountId`.
+    // A card is a liability with no bucket: purchases add debt, payments (transfers linked to a statement) clear it.
+    // `paysFromAccountId` is only the account suggested when paying.
     bucket: text("bucket", { enum: BUCKETS }),
     currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
     // Cards: the statement closes on `closingDay`, or on the `closingWeekday` (0 = Sunday … 4 = Thursday) nearest
@@ -134,6 +135,9 @@ export const movements = sqliteTable(
     seriesIndex: integer("series_index"),
     note: text("note"),
     source: text("source", { enum: SOURCES }).notNull().default("manual"),
+    // Card payments only: a transfer from an account to a card that pays the statement due that day. The API is the
+    // only way to set it (SQLite cannot add a CHECK to an existing table), and it is the one transfer allowed to a card.
+    statementDueDate: text("statement_due_date"),
     createdAt: createdAt(),
     updatedAt: timestamp("updated_at").$onUpdate(() => new Date().toISOString().slice(0, 19) + "Z"),
   },
@@ -142,6 +146,7 @@ export const movements = sqliteTable(
     index("movements_user_date_idx").on(t.userId, t.date),
     index("movements_series_idx").on(t.seriesId),
     index("movements_concept_idx").on(t.conceptId),
+    index("movements_statement_idx").on(t.toAccountId, t.statementDueDate),
     check(
       "movements_kind_shape",
       sql`(${t.kind} = 'transfer' AND ${t.toAccountId} IS NOT NULL AND ${t.toAccountId} <> ${t.accountId} AND ${t.conceptId} IS NULL)

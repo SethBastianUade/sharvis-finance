@@ -36,25 +36,52 @@ export interface SummaryRow extends FlowRow {
 
 export type Balances = { byAccount: Record<number, number>; byBucket: Record<Bucket, number> };
 
-/** Where a movement's money really sits: a card's movements hit the account that pays the card. */
-const owner = (id: number, accounts: Map<number, AccountRow>) => {
-  const a = accounts.get(id);
-  return a?.kind === "tarjeta" && a.paysFromAccountId ? a.paysFromAccountId : id;
-};
-
-/** Signed amounts a movement adds to each (owning) account. */
-export function effects(m: FlowRow, accounts: Map<number, AccountRow>): [number, number][] {
+/**
+ * Signed amounts a movement adds to each account. A card is a liability: its purchases lower its own balance (the
+ * debt grows) and never touch a money account; a statement payment is a transfer that moves money to the card.
+ */
+export function effects(m: FlowRow): [number, number][] {
   if (m.currency !== "ARS") return [];
-  const from = owner(m.accountId, accounts);
   switch (m.kind) {
     case "gasto":
-      return [[from, -m.amountCents]];
+      return [[m.accountId, -m.amountCents]];
     case "ingreso":
     case "ajuste": // ajuste carries its own sign
-      return [[from, m.amountCents]];
+      return [[m.accountId, m.amountCents]];
     case "transfer":
-      return m.toAccountId ? [[from, -m.amountCents], [owner(m.toAccountId, accounts), m.amountCents]] : [];
+      return m.toAccountId ? [[m.accountId, -m.amountCents], [m.toAccountId, m.amountCents]] : [];
   }
+}
+
+/** Key of a card statement: the card and its due date (= the cash date of its rows). */
+export const statementKey = (cardId: number, due: IsoDate) => `${cardId}:${due}`;
+
+/** What a card row adds to its statement: purchases add, refunds on the card subtract. */
+export const statementAmount = (r: Pick<FlowRow, "kind" | "amountCents">) =>
+  r.kind === "gasto" ? r.amountCents : r.kind === "ingreso" ? -r.amountCents : 0;
+
+export interface Statement {
+  cardId: number;
+  dueDate: IsoDate;
+  totalCents: number;
+  paidCents: number;
+  /** What is still owed: total minus linked payments, never below zero. */
+  outstandingCents: number;
+}
+
+/** Card statements from card rows (any status), with what linked payments (`paid`, by statementKey) already cover. */
+export function statements(rows: (FlowRow & { cashDate: IsoDate })[], accounts: AccountRow[], paid: Map<string, number>): Statement[] {
+  const cards = new Set(accounts.filter((a) => a.kind === "tarjeta").map((a) => a.id));
+  const out = new Map<string, Statement>();
+  for (const r of rows) {
+    if (r.currency !== "ARS" || !cards.has(r.accountId)) continue;
+    const key = statementKey(r.accountId, r.cashDate);
+    const s = out.get(key) ?? { cardId: r.accountId, dueDate: r.cashDate, totalCents: 0, paidCents: paid.get(key) ?? 0, outstandingCents: 0 };
+    s.totalCents += statementAmount(r);
+    out.set(key, s);
+  }
+  for (const s of out.values()) s.outstandingCents = Math.max(0, s.totalCents - s.paidCents);
+  return [...out.values()].sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.cardId - b.cardId);
 }
 
 export function balances(rows: FlowRow[], accounts: AccountRow[]): Balances {
@@ -62,7 +89,7 @@ export function balances(rows: FlowRow[], accounts: AccountRow[]): Balances {
   const byAccount: Record<number, number> = {};
   const byBucket: Record<Bucket, number> = { disponible: 0, invertido: 0, prestado: 0 };
   for (const r of rows)
-    for (const [id, delta] of effects(r, map)) {
+    for (const [id, delta] of effects(r)) {
       byAccount[id] = (byAccount[id] ?? 0) + delta;
       const b = map.get(id)?.bucket as Bucket | undefined;
       if (b && b in byBucket) byBucket[b] += delta;
@@ -167,41 +194,30 @@ export function monthlySummary(rows: SummaryRow[], month: string): MonthSummary 
 
 export interface ProjectionMonth {
   month: string;
-  inCents: number;
-  outCents: number;
-  endCents: number;
+  /** Ingresos + reintegros of the month. */
+  ingresosCents: number;
+  /** Every expense of the month at its cash date: own accounts plus card statements due that month. */
+  egresosCents: number;
+  cardDuesCents: number;
+  /** What is left that month: ingresos − egresos. Not carried over to the next month. */
+  netCents: number;
+  negative: boolean;
 }
 
 /**
- * Disponible month by month, nominal (no inflation applied), from today's real balance.
- * `future` = every row due after today (any status, incl. card installments and expanded series) plus overdue
- * "previsto" rows, which are assumed to still happen this month.
+ * Month by month, nominal (no inflation), what is left each month on its own, like the spreadsheet's monthly result:
+ * the monthly summary of real, previsto and virtual rows. Card statements count in the month they are due, whether
+ * paid or not (payments are transfers, which the summary ignores). Pending rows whose date passed are assumed to
+ * happen today, so overdue ones from earlier months land in the current month.
  */
-export function projection(
-  openingDisponible: number,
-  future: (FlowRow & { cashDate: IsoDate })[],
-  accounts: AccountRow[],
-  firstMonth: string,
-  months: number,
-): { months: ProjectionMonth[]; firstNegative: string | null } {
-  const map = new Map(accounts.map((a) => [a.id, a]));
-  const out: ProjectionMonth[] = Array.from({ length: months }, (_, i) => ({ month: addMonth(firstMonth, i), inCents: 0, outCents: 0, endCents: 0 }));
-  const index = new Map(out.map((m, i) => [m.month, i]));
-  for (const r of future) {
-    const i = r.cashDate.slice(0, 7) < firstMonth ? 0 : index.get(r.cashDate.slice(0, 7));
-    if (i === undefined) continue;
-    for (const [id, delta] of effects(r, map)) {
-      if (map.get(id)?.bucket !== "disponible") continue;
-      if (delta > 0) out[i]!.inCents += delta;
-      else out[i]!.outCents -= delta;
-    }
-  }
-  let bal = openingDisponible;
-  let firstNegative: string | null = null;
-  for (const m of out) {
-    bal += m.inCents - m.outCents;
-    m.endCents = bal;
-    if (bal < 0 && !firstNegative) firstNegative = m.month;
-  }
-  return { months: out, firstNegative };
+export function projection(rows: SummaryRow[], accounts: AccountRow[], firstMonth: string, months: number, today: IsoDate): ProjectionMonth[] {
+  const cards = new Set(accounts.filter((a) => a.kind === "tarjeta").map((a) => a.id));
+  const all = rows.map((r) => (r.status !== "real" && r.cashDate < today ? { ...r, cashDate: today } : r));
+  return Array.from({ length: months }, (_, i) => {
+    const month = addMonth(firstMonth, i);
+    const s = monthlySummary(all, month);
+    let cardDuesCents = 0;
+    for (const r of all) if (r.kind === "gasto" && r.currency === "ARS" && cards.has(r.accountId) && summaryMonth(r) === month) cardDuesCents += r.amountCents;
+    return { month, ingresosCents: s.ingresosCents + s.reintegrosCents, egresosCents: s.gastosCashCents, cardDuesCents, netCents: s.netCents, negative: s.netCents < 0 };
+  });
 }

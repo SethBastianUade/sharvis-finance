@@ -44,6 +44,35 @@ describe("multi-tenant migration (0004)", () => {
   });
 });
 
+describe("card payments migration (0005)", () => {
+  it("pays every past statement from its paying account once, so balances do not move", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const at = MIGRATIONS.indexOf("0005_card_payments.sql");
+    apply(db, MIGRATIONS.slice(0, at));
+    db.exec(`
+      INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (1, 'a@x.test', 'h', 's', 1);
+      INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Banco', 'banco', 'disponible');
+      INSERT INTO accounts (id, user_id, name, kind, closing_day, closing_weekday, due_offset_days, pays_from_account_id) VALUES (2, 1, 'Visa', 'tarjeta', 30, 4, 8, 1);
+      INSERT INTO groups (id, user_id, name) VALUES (1, 1, 'Comida');
+      INSERT INTO concepts (id, user_id, name, group_id, kind) VALUES (1, 1, 'Super', 1, 'gasto'), (2, 1, 'Devolución', 1, 'reintegro');
+      INSERT INTO movements (user_id, kind, status, date, cash_date, account_id, concept_id, amount_cents, my_share_cents, source) VALUES
+        (1, 'gasto',   'real',     '2026-10-20', '2026-11-05', 2, 1, 3000, 3000, 'import'),
+        (1, 'gasto',   'real',     '2026-10-21', '2026-11-05', 2, 1, 2000, 2000, 'import'),
+        (1, 'ingreso', 'real',     '2026-10-22', '2026-11-05', 2, 2,  500, NULL, 'import'),
+        (1, 'gasto',   'real',     '2026-11-20', '2026-12-08', 2, 1, 4000, 4000, 'manual'),
+        (1, 'gasto',   'previsto', '2026-11-21', '2026-11-05', 2, 1, 9999, 9999, 'manual');
+    `);
+    apply(db, MIGRATIONS.slice(at));
+    const pays = () => db.prepare("SELECT account_id AS f, to_account_id AS t, amount_cents AS c, date, statement_due_date AS due, source FROM movements WHERE kind = 'transfer'").all();
+    // Due on or before the cutoff: paid for the real total (refund netted); December's stays unpaid.
+    expect(pays()).toEqual([{ f: 1, t: 2, c: 4500, date: "2026-11-05", due: "2026-11-05", source: "import" }]);
+    // Idempotent: running the backfill again adds nothing.
+    db.exec(readFileSync("migrations/0005_card_payments.sql", "utf8").split("--> statement-breakpoint")[2]!);
+    expect(pays()).toHaveLength(1);
+  });
+});
+
 describe("schema constraints", () => {
   let db: DatabaseSync;
   beforeEach(() => {
