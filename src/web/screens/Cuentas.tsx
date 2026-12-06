@@ -21,6 +21,35 @@ export function Cuentas() {
   useEffect(() => void api<Balances>("/balances").then((r) => (setB(r), setError("")), (e) => setError(errText(e))), [version]);
 
   const accounts = (b?.accounts ?? []).filter((a) => a.kind !== "tarjeta");
+  // From Inicio's Invertido / Prestado cards: only that bucket, with a way to create its first account.
+  const only = BUCKETS.find(([key]) => key === new URLSearchParams(location.search).get("bucket"));
+  if (only) {
+    const [key, label] = only;
+    const list = accounts.filter((a) => a.bucket === key);
+    return (
+      <main class="screen">
+        <div class="top">
+          <div>
+            <a href="/cuentas" class="eyebrow">← Cuentas</a>
+            <h1>{label}</h1>
+          </div>
+        </div>
+        {error && <p class="error" role="alert">{error}</p>}
+        {b && (list.length > 0 ? (
+          <section style={{ marginTop: 18 }}>
+            <span class="eyebrow">Total {label.toLowerCase()}</span>
+            <strong class="figure">{formatMoney(b.buckets[key])}</strong>
+            <ul class="list" style={{ marginTop: 16 }}>{list.map((a) => <AccountRow key={a.id} a={a} />)}</ul>
+          </section>
+        ) : (
+          <section class="empty" style={{ marginTop: 24 }}>
+            <p class="muted">{key === "invertido" ? "Todavía no cargaste cuentas de inversión (broker, plazo fijo, FCI)." : "Todavía no cargaste plata prestada a terceros."}</p>
+            <button class="btn" onClick={() => navigate(`/ajustes?nueva=cuenta&bucket=${key}`)}>Crear cuenta</button>
+          </section>
+        ))}
+      </main>
+    );
+  }
   return (
     <main class="screen">
       <div class="top">

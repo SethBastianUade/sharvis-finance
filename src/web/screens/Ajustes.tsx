@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { navigate } from "../router";
 import { api, errText, type Account, type Concept, type Group, type InflationState, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
@@ -16,8 +17,11 @@ export function Ajustes() {
   const [groups, setGroups] = useState<Group[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [error, setError] = useState("");
+  // From Cuentas' empty Invertido / Prestado view: open "Nueva cuenta" already set to that bucket, then go back there.
+  const q = new URLSearchParams(location.search);
+  const preBucket = q.get("nueva") === "cuenta" && ["invertido", "prestado", "disponible"].includes(q.get("bucket") ?? "") ? q.get("bucket")! : null;
   // Which form is open: "account:new", "account:3", "group:new", …
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>(preBucket ? "account:new" : null);
 
   const load = () =>
     Promise.all([api<Account[]>("/accounts"), api<Group[]>("/groups"), api<Concept[]>("/concepts")]).then(
@@ -38,7 +42,17 @@ export function Ajustes() {
       {error && <p class="error" role="alert">{error}</p>}
 
       <Section title="Cuentas y tarjetas" onAdd={() => setOpen("account:new")}>
-        {open === "account:new" && <AccountForm accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/accounts", undefined, b)} />}
+        {open === "account:new" && (
+          <AccountForm
+            accounts={accounts}
+            preset={preBucket ? { bucket: preBucket, kind: preBucket === "invertido" ? "broker" : preBucket === "prestado" ? "prestamos" : "banco" } : undefined}
+            onCancel={() => setOpen(null)}
+            onSave={async (b) => {
+              await save("/accounts", undefined, b);
+              if (preBucket) navigate(`/cuentas?bucket=${preBucket}`);
+            }}
+          />
+        )}
         <ul class="list">
           {accounts.map((a) =>
             open === `account:${a.id}` ? (
@@ -148,11 +162,13 @@ function FormShell({ onSave, onCancel, children }: { onSave: () => Promise<void>
   );
 }
 
-function AccountForm({ value, accounts, onSave, onCancel }: { value?: Account; accounts: Account[]; onSave: (b: object) => Promise<void>; onCancel: () => void }) {
+function AccountForm({ value, accounts, preset, onSave, onCancel }: {
+  value?: Account; accounts: Account[]; preset?: { bucket: string; kind: string }; onSave: (b: object) => Promise<void>; onCancel: () => void;
+}) {
   const [v, setV] = useState({
     name: value?.name ?? "",
-    kind: value?.kind ?? "banco",
-    bucket: value?.bucket ?? "disponible",
+    kind: value?.kind ?? preset?.kind ?? "banco",
+    bucket: value?.bucket ?? preset?.bucket ?? "disponible",
     currency: value?.currency ?? "ARS",
     closingDay: value?.closingDay ?? 30,
     closingWeekday: value ? value.closingWeekday : 4,

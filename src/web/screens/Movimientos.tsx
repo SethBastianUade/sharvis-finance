@@ -19,7 +19,14 @@ function dayLabel(iso: string) {
 
 /** All movements, or one account's when opened from Cuentas (/cuentas/:id); that view keeps its own filters. */
 export function Movimientos({ accountId }: { accountId?: string }) {
-  const [f, setF] = useState(accountId ? { ...state, kind: "", status: "", q: "", accountId } : state);
+  const [f, setF] = useState(() => {
+    if (accountId) return { ...state, kind: "", status: "", q: "", accountId };
+    // Opened from an Inicio card (/movimientos?kind=ingreso&month=…): start from exactly that filter.
+    const q = new URLSearchParams(location.search);
+    const month = q.get("month"), kind = q.get("kind");
+    if (month || kind) state = { month: month ?? state.month, kind: kind ?? "", status: "", accountId: "", q: "" };
+    return state;
+  });
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
