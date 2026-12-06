@@ -1,6 +1,7 @@
 // Agenda: Vencimientos (what is overdue or coming, with the running Disponible) and Semana a semana (Entra / Sale /
 // Queda in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useState } from "preact/hooks";
+import { Sheet } from "../components/Sheet";
 import { addMonth } from "../../shared/dates";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { api, errText, type Account, type AgendaRow, type Due, type Line, type Weeks } from "../api";
@@ -35,7 +36,7 @@ export function Agenda() {
         <button aria-pressed={tab === "weeks"} onClick={() => choose("weeks")}>Semanas</button>
       </div>
       {tab === "due" ? <Vencimientos key={version} names={names} onOpen={onOpen} /> : <Semanas key={version} names={names} onOpen={onOpen} />}
-      {open && open.line.type === "statement" && <StatementSheet {...open} names={names} onClose={() => setOpen(null)} onDone={done} />}
+      {open && open.line.type === "statement" && <StatementSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
       {open && open.line.type === "movement" && <ConfirmSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
     </main>
   );
@@ -55,7 +56,7 @@ function Badges({ line }: { line: Line }) {
     <>
       {line.overdue && <span class="badge red">vencido</span>}
       {line.type === "statement" ? (
-        line.pending && !line.overdue && <span class="badge gray">pendiente</span>
+        line.paid ? <span class="badge">pagado</span> : line.pending && !line.overdue && <span class="badge gray">pendiente</span>
       ) : (
         <>
           {!line.overdue && r.virtual && <span class="badge gray">estimado</span>}
@@ -77,7 +78,6 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
   const v = line.effectCents;
   const body = (
     <>
-      <span class="avatar" aria-hidden="true">{title.charAt(0).toUpperCase()}</span>
       <span class="grow">
         <span class="title">{title}</span>
         <span class="sub">{sub}</span>
@@ -175,7 +175,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center" }} aria-live="polite">
+          <span class="month-label" aria-live="polite">
             {cur ? `${MONTHS[Number(cur.slice(5)) - 1]} ${cur.slice(0, 4)}` : ""}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -202,20 +202,6 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
         </section>
       ))}
     </>
-  );
-}
-
-/** A native modal dialog: focus trap, Escape and backdrop come with it. */
-function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: preact.ComponentChildren }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-  }, []);
-  return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <h2 style={{ color: "var(--ink)", fontSize: "var(--fs-money)" }}>{title}</h2>
-      {children}
-    </dialog>
   );
 }
 
@@ -293,24 +279,37 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line:
   );
 }
 
-function StatementSheet({ line, today, names, onClose, onDone }: { line: Line; today: string; names: Names; onClose: () => void; onDone: () => void }) {
+/** A card statement: what is in it, and paying it as a transfer from the account the money actually came out of. */
+function StatementSheet({ line, today, accounts, names, onClose, onDone }: { line: Line; today: string; accounts: Account[]; names: Names; onClose: () => void; onDone: () => void }) {
+  const card = accounts.find((a) => a.id === line.accountId);
+  const sources = accounts.filter((a) => a.active && a.kind !== "tarjeta" && a.currency === (card?.currency ?? "ARS"));
+  const outstanding = line.outstandingCents ?? Math.abs(line.pendingCents || line.effectCents);
+  const paid = line.paid ?? !line.pending;
+  const [from, setFrom] = useState(String(sources.find((a) => a.id === card?.paysFromAccountId)?.id ?? sources[0]?.id ?? ""));
+  const [amount, setAmount] = useState(centsText(outstanding));
+  const [date, setDate] = useState(today);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const canPay = line.pending && line.cashDate <= today;
-  async function pay() {
+  async function pay(e: Event) {
+    e.preventDefault();
+    const cents = parseMoney(amount);
+    if (cents === null || cents <= 0) return setError("Revisá el monto");
     setBusy(true);
     setError("");
     try {
-      await api("/agenda/confirm", { method: "POST", body: { type: "statement", accountId: line.accountId, dueDate: line.cashDate } });
+      await api("/agenda/confirm", {
+        method: "POST",
+        body: { type: "statement", accountId: line.accountId, dueDate: line.cashDate, fromAccountId: Number(from), amountCents: cents, date },
+      });
       onDone();
-    } catch (e) {
-      setError(errText(e));
+    } catch (err) {
+      setError(errText(err));
       setBusy(false);
     }
   }
   return (
     <Sheet title={`${names.get(line.accountId) ?? "Tarjeta"} · vence ${shortDate(line.cashDate)}`} onClose={onClose}>
-      <ul class="list" style={{ padding: 0, maxHeight: "50vh", overflowY: "auto" }}>
+      <ul class="list" style={{ maxHeight: "34vh", overflowY: "auto" }}>
         {line.rows.map((r, i) => (
           <li key={r.id ?? `v${i}`} style={{ display: "flex", gap: 8, padding: "8px 0", alignItems: "baseline" }}>
             <span class="grow">
@@ -325,13 +324,35 @@ function StatementSheet({ line, today, names, onClose, onDone }: { line: Line; t
           </li>
         ))}
       </ul>
-      <p style={{ display: "flex", justifyContent: "space-between", fontWeight: 600 }}>
-        <span>Total</span>
-        <span class={line.effectCents < 0 ? "neg" : undefined}>{formatMoney(line.effectCents)}</span>
-      </p>
-      {!canPay && line.pending && <p class="muted">Se marca pagado desde el día del vencimiento.</p>}
-      {error && <p class="error" role="alert">{error}</p>}
-      {canPay && <button class="btn block" disabled={busy} onClick={pay}>Marcar pagado</button>}
+      <div class="totals" style={{ borderTop: 0 }}>
+        <div><span class="sub">Total del resumen</span><strong>{formatMoney(Math.abs(line.effectCents))}</strong></div>
+        <div>
+          <span class="sub">{paid ? "Pagado" : "Pendiente"}</span>
+          <strong class={paid ? "pos" : "debt"}>{paid ? "✓" : formatMoney(outstanding)}</strong>
+        </div>
+      </div>
+      {!paid && (
+        <form onSubmit={pay}>
+          <label class="field">
+            <span>Lo pagaste desde</span>
+            <select class="input" value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
+              {sources.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+            </select>
+          </label>
+          <div class="row">
+            <label class="field">
+              <span>Monto</span>
+              <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+            </label>
+            <label class="field">
+              <span>Fecha</span>
+              <input class="input" type="date" required value={date} onInput={(e) => setDate(e.currentTarget.value)} />
+            </label>
+          </div>
+          {error && <p class="error" role="alert">{error}</p>}
+          <button class="btn block" disabled={busy || !from}>{busy ? "Guardando…" : "Marcar pagado"}</button>
+        </form>
+      )}
       <button type="button" class="link" style={{ width: "100%", marginTop: 4 }} onClick={onClose}>Cerrar</button>
     </Sheet>
   );
