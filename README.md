@@ -82,6 +82,10 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /agenda/weeks?month=YYYY-MM` | El mes en cuatro bloques (1–7, 8–14, 15–21, 22–fin) con Entra / Sale / Queda |
 | `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o el pago de un resumen de tarjeta (`{type:"statement", accountId, dueDate, fromAccountId?, amountCents?, date?}`: sale de `fromAccountId`, por defecto la cuenta que paga la tarjeta; sin monto paga lo que falta) |
 | `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
+| `GET /investments` | Inversiones: posiciones valuadas (precio, valor en pesos, resultado contra el promedio en $ y %, contra la referencia en %), efectivo y total de cada cuenta de Invertido, total en pesos y en USD al MEP, MEP, última actualización y último error |
+| `POST /investments` | Agrega una posición (`type` cedear/letra/cripto/otro, `ticker`, `quantityE8`, `avgPriceCents`, `priceMode`, `manualPriceCents?`, `refPriceCents?`, `refDate?`) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia) o `{mode:"none"}` ("ya la tenía") |
+| `PATCH`, `DELETE /investments/:id` | Edita cantidad, precio promedio, modo de precio, precio manual o referencia; o borra la posición |
+| `POST /investments/refresh` | Actualiza la caché de precios ahora (como mucho una vez cada 30 s) y devuelve lo mismo que `GET /investments` |
 
 ## Migraciones
 
@@ -167,6 +171,39 @@ Una carta del carrusel de Inicio y la pantalla `/cobertura` ([`src/shared/runway
 - **Con lo que cobrás (A):** saldo₀ = Disponible de hoy (real); cada mes, saldo += ingresos previstos (filas previstas + repeticiones virtuales, ajustadas por inflación si Ajustes lo dice; sin reintegros) − nivel esencial − cuotas de tarjeta ya comprometidas de compras **no** esenciales (las de esenciales ya están en el nivel). Se informa el primer mes con saldo < 0 en 24 meses, o "más de 24 meses".
 - **Sin cobrar (B):** Disponible ÷ nivel esencial, con un decimal, y la fecha equivalente (hoy + meses × 30,44 días). Con nivel 0: "sin límite".
 
+## Inversiones
+
+Pantalla `/inversiones` (desde la carta Invertido de Inicio y desde Cuentas → Invertido): total en pesos y en USD al MEP, posiciones agrupadas por tipo y el efectivo que quedó en cada cuenta. Lógica pura en [`src/shared/investments.ts`](src/shared/investments.ts).
+
+**Modelo** (migración `0008`, solo `CREATE TABLE`):
+- `positions` (por usuario): cuenta de Invertido donde está (broker o billetera), `type` (cedear, letra, cripto, otro), `ticker`, `currency` (CEDEAR y letra en pesos, cripto en USD, "otro" a elección), `quantity_e8`, `avg_price_cents`, `ref_price_cents` + `ref_date` (precio de referencia), `price_mode` (auto / manual), `manual_price_cents`, `booked_cents`.
+- `prices` (global, como `inflation`): último precio de cada `(source, ticker)` con `fetched_at`. El MEP es la fila `(dolarapi, MEP)`, en centavos de peso por dólar.
+- **Cantidad entera escalada por 10⁸** (`quantity_e8`): exacta hasta el satoshi, se suma y compara como cualquier entero, igual que los centavos; un decimal en texto obligaría a parsear en cada cuenta. Cantidad × precio se multiplica con BigInt (una letra de millones de VN pasa 2⁵³).
+- **Precios en centavos** de la moneda de la posición, por unidad; las letras, por 100 VN, como cotizan. Se aceptan hasta 2 decimales.
+
+**Precio actual:** en manual, siempre el que cargó el usuario; la actualización automática nunca lo toca. En automático, el de la caché; si el ticker no tiene precio automático, el manual (si hay) o "sin precio". Una posición nueva en automático cuyo ticker no está en la caché la actualiza en el momento.
+
+**Fuentes** (sin clave; probadas con curl, todas responden 200 en ≈0,2 s):
+
+| Fuente | Endpoint | Campos usados |
+|---|---|---|
+| data912 | `/live/arg_cedears` | lista de `{symbol, c, px_bid, px_ask, …}`: `c` (último operado), o el promedio de `px_bid`/`px_ask` si `c` es 0 |
+| data912 | `/live/arg_notes` | lo mismo; las letras cotizan **por 100 VN** (S29E7 `c: 107.8`) |
+| CoinGecko | `/api/v3/simple/price?ids=bitcoin,tether&vs_currencies=usd` | `{bitcoin: {usd}}`; el ticker se traduce a id (BTC→bitcoin, USDT→tether…; otro se prueba tal cual). Pide un `User-Agent` descriptivo: sin él responde 403 |
+| dolarapi | `/v1/dolares/bolsa` | `venta` (MEP) y `fechaActualizacion` |
+
+Se actualiza en el mismo cron diario que la inflación y con "Actualizar precios": como mucho 4 subrequests (endpoints masivos, muy lejos de los 50 del plan gratuito), y se guardan solo los tickers que alguien tiene en automático. Si una fuente falla quedan sus últimos precios con su fecha y el error se muestra en la pantalla; las demás se actualizan igual.
+
+**Pesos:** todo se muestra en pesos; lo que cotiza en USD se pasa al MEP del día. Por posición: valor hoy, resultado contra el precio promedio ($ y %) y contra el de referencia (%).
+
+**Cómo se pagó y el total sin doble conteo.** Al agregar una posición se elige:
+- **Sale de una cuenta:** se crea una transferencia (real, en pesos) de una cuenta de Disponible a la cuenta de la inversión por cantidad × precio promedio (al MEP de hoy si es en USD), y ese monto queda en `booked_cents`.
+- **Ya la tenía:** no se mueve plata (`booked_cents` NULL).
+
+Regla: **efectivo de una cuenta de Invertido = saldo de sus movimientos − Σ `booked_cents` de sus posiciones**, o sea lo que quedó sin invertir, y **la cuenta vale su efectivo + el valor de mercado de sus posiciones**. El bucket Invertido (Cuentas, la carta del carrusel, `/balances` y `/summary`) es la suma de eso. La transferencia suma al efectivo y el costo de la compra lo resta, así que la misma plata no se cuenta dos veces (`investedByAccount`, con tests). Una posición sin precio cuenta a su costo. Editar cantidad o precio promedio de una posición pagada "desde una cuenta" mueve la diferencia de costo entre el efectivo y la posición (comprar más usa el efectivo del broker; vender parte devuelve su costo); borrarla devuelve el costo al efectivo y la transferencia queda en Movimientos. Si el saldo del broker ya incluía tenencias cargadas como "Ya la tenía", corregilo con un ajuste en la cuenta.
+
+**Queda para después:** historial de compras y ventas por lote (hoy solo se edita cantidad y precio promedio), cambiar la cuenta, el tipo o la moneda de una posición, precios con más de 2 decimales, y "otro" con precio automático.
+
 ## Deploy
 
 La app corre en Cloudflare Workers (plan gratuito) con su base D1 `sharvis-finance`. Cada push a `main` se publica solo vía Workers Builds.
@@ -210,7 +247,7 @@ El `database_id` no es secreto: identifica la base, pero sin credenciales de la 
 
 Las migraciones van antes del deploy porque Cloudflare no las aplica solo; `migrations apply` es idempotente (solo corre las que no están en `d1_migrations`). **Todo push a `main` va a producción.** Para probar algo sin publicarlo, usá otra rama: queda como versión subida pero no activa.
 
-El cron de inflación (`triggers.crons` en `wrangler.jsonc`) corre todos los días a las 13:00 UTC.
+El cron de inflación y precios (`triggers.crons` en `wrangler.jsonc`) corre todos los días a las 13:00 UTC.
 
 ### Volver atrás
 
@@ -257,5 +294,5 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
   - **Sesiones en D1, no JWT.** La cookie lleva un token al azar y la base guarda solo su SHA-256. Así el logout y el cambio de contraseña cortan las sesiones al instante (un JWT sigue valiendo hasta que vence). La sesión se extiende como mucho una vez por día para no escribir en D1 en cada request.
   - **CSRF:** la cookie es `SameSite=Strict` y además el middleware `csrf` de Hono rechaza formularios de otro origen. Es el equivalente al `CsrfFilter` de Spring, pero por chequeo de `Origin` en lugar de token, que alcanza porque la API solo acepta JSON del mismo origen.
   - **Límite de intentos:** 5 logins fallidos en 15 minutos bloquean ese email (venga de donde venga) y esa IP (para cualquier email). Así nadie prueba contraseñas sin límite, y los errores de tipeo de un usuario no bloquean a otro.
-- **Multiusuario en una sola base.** Cada tabla con datos de un usuario (cuentas, grupos, conceptos, series, movimientos, correcciones de resumen, meses omitidos) tiene `user_id`, y cada consulta filtra por el usuario de la sesión. La inflación y el estado del cron son de todos. En Spring esto se suele resolver con `@TenantId` o un `@Filter` de Hibernate que agrega el `WHERE` solo; con Drizzle no hay esa capa, así que el filtro es explícito en cada ruta, y cada id que llega en un body (cuenta, concepto, grupo, cuenta de pago, serie) se busca dentro del usuario antes de usarlo: un id ajeno da 404/400 como si no existiera. Eso es la defensa contra IDOR, y [`test/tenancy.test.ts`](test/tenancy.test.ts) corre la app real con dos usuarios para comprobarlo. La migración `0004` agrega la columna nullable (SQLite no deja agregar una foreign key `NOT NULL`), asigna todo lo existente al primer usuario y usa triggers para que nunca quede `NULL`; los nombres pasan a ser únicos por usuario.
+- **Multiusuario en una sola base.** Cada tabla con datos de un usuario (cuentas, grupos, conceptos, series, movimientos, correcciones de resumen, meses omitidos, posiciones) tiene `user_id`, y cada consulta filtra por el usuario de la sesión. La inflación, la caché de precios y el estado del cron son de todos. En Spring esto se suele resolver con `@TenantId` o un `@Filter` de Hibernate que agrega el `WHERE` solo; con Drizzle no hay esa capa, así que el filtro es explícito en cada ruta, y cada id que llega en un body (cuenta, concepto, grupo, cuenta de pago, serie) se busca dentro del usuario antes de usarlo: un id ajeno da 404/400 como si no existiera. Eso es la defensa contra IDOR, y [`test/tenancy.test.ts`](test/tenancy.test.ts) corre la app real con dos usuarios para comprobarlo. La migración `0004` agrega la columna nullable (SQLite no deja agregar una foreign key `NOT NULL`), asigna todo lo existente al primer usuario y usa triggers para que nunca quede `NULL`; los nombres pasan a ser únicos por usuario.
 - **La moneda sale de la cuenta.** Un movimiento hereda la moneda de su cuenta; por ahora no hay transferencias entre cuentas de distinta moneda.
