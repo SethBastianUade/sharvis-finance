@@ -6,8 +6,11 @@ import { addMonth } from "../../shared/dates";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
 import { api, errText, unskip, type Account, type AgendaRow, type Due, type Line, type SkipRef, type Weeks } from "../api";
+import "./agenda.css";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
+const monthName = (ym: string) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
 const dayLabel = (iso: string, today: string) =>
   iso === today ? "Hoy" : new Date(`${iso}T12:00:00`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
@@ -160,16 +163,28 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         </section>
       )}
 
-      {due.days.map((d) => (
-        <section class="day" key={d.date}>
-          <div class="day-head">
-            <h2>{dayLabel(d.date, t)}</h2>
-            <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
-              Queda {formatMoney(d.balanceCents)}
-              {d.date === due.firstNegative && <span class="badge red">negativo</span>}
-            </span>
-          </div>
-          <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+      {byMonth(due.days).map((m) => (
+        <section class="ag-month" key={m.ym} aria-labelledby={`m-${m.ym}`}>
+          <header class="ag-month-head">
+            <h2 id={`m-${m.ym}`}>{monthName(m.ym)}</h2>
+            <p class="ag-month-sum">
+              <span>Entra <b class="pos">{formatMoney(m.inCents)}</b></span>
+              <span>Sale <b>{formatMoney(m.outCents)}</b></span>
+              <span>Queda al cierre <b class={m.endCents < 0 ? "neg" : undefined}>{formatMoney(m.endCents)}</b></span>
+            </p>
+          </header>
+          {m.days.map((d) => (
+            <section class="day" key={d.date}>
+              <div class="day-head">
+                <h3>{dayLabel(d.date, t)}</h3>
+                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
+                  Queda {formatMoney(d.balanceCents)}
+                  {d.date === due.firstNegative && <span class="badge red">negativo</span>}
+                </span>
+              </div>
+              <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+            </section>
+          ))}
         </section>
       ))}
       {due.days.length === 0 && due.overdue.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
@@ -198,6 +213,20 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   );
 }
 
+/** The days split by calendar month, with what enters and leaves in each and the balance on its last day. */
+function byMonth(days: Due["days"]) {
+  const months: { ym: string; days: Due["days"]; inCents: number; outCents: number; endCents: number }[] = [];
+  for (const d of days) {
+    const ym = d.date.slice(0, 7);
+    let m = months[months.length - 1];
+    if (m?.ym !== ym) months.push((m = { ym, days: [], inCents: 0, outCents: 0, endCents: 0 }));
+    m.days.push(d);
+    for (const l of d.lines) l.effectCents > 0 ? (m.inCents += l.effectCents) : (m.outCents -= l.effectCents);
+    m.endCents = d.balanceCents;
+  }
+  return months;
+}
+
 function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
   const [month, setMonth] = useState(state.month);
   const [w, setW] = useState<Weeks | null>(null);
@@ -214,24 +243,20 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   return (
     <>
-      <div class="top" style={{ marginTop: 12 }}>
-        <span class="muted">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</span>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
-          </button>
-          <span class="month-label" aria-live="polite">
-            {cur ? `${MONTHS[Number(cur.slice(5)) - 1]} ${cur.slice(0, 4)}` : ""}
-          </span>
-          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
+      <div class="ag-week-nav">
+        <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
+        </button>
+        <h2 aria-live="polite">{cur ? monthName(cur) : ""}</h2>
+        <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
+        </button>
       </div>
+      <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</p>
       {error && <p class="error" role="alert">{error}</p>}
       {w?.blocks.map((b) => (
         <section class="card" key={b.from} aria-label={`Del ${shortDate(b.from)} al ${shortDate(b.to)}`}>
-          <h2>{Number(b.from.slice(8))} al {shortDate(b.to)}</h2>
+          <h3 class="ag-wk">{Number(b.from.slice(8))} al {shortDate(b.to)}</h3>
           <div class="week">
             <div><span class="sub">Entra</span><strong class="pos">{formatMoney(b.inCents)}</strong></div>
             <div><span class="sub">Sale</span><strong>{formatMoney(b.outCents)}</strong></div>

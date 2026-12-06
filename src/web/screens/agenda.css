@@ -1,0 +1,33 @@
+/* Agenda: month separation in Vencimientos and the month title in Semanas. Tokens come from styles.css. */
+
+/* Each month is its own block, with room before it and a sticky header while its days scroll by. */
+.ag-month { margin-top: 36px; }
+.ag-month-head {
+  position: sticky; top: 0; z-index: 2;
+  margin: 0 calc(-1 * var(--gutter)); padding: 10px var(--gutter) 9px;
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg));
+  border-top: 2px solid var(--accent); border-bottom: 1px solid var(--line-strong);
+}
+.ag-month-head h2 { margin: 0; font-family: var(--font-ui); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink); }
+.ag-month-sum {
+  display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0;
+  font-size: var(--fs-tiny); color: var(--label);
+}
+.ag-month-sum span { white-space: nowrap; }
+.ag-month-sum b { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 500; color: var(--ink); }
+.ag-month-sum b.pos { color: var(--pos); }
+.ag-month-sum b.neg { color: var(--neg); }
+.ag-month .day:first-of-type { margin-top: 14px; }
+
+/* Day headings are h3 under the month h2; same look the h2 had (styles.css .day h2). */
+.day h3 {
+  margin: 0 0 2px; font-family: var(--font-num); font-variant-numeric: tabular-nums;
+  font-size: var(--fs-small); font-weight: 500; color: var(--muted); text-transform: lowercase; letter-spacing: 0;
+}
+
+/* Semanas: the selected month as a prominent title between the arrows. */
+.ag-week-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 16px; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+.ag-week-nav h2 { margin: 0; flex: 1; text-align: center; font-family: var(--font-ui); font-size: 24px; font-weight: 600; letter-spacing: -0.02em; color: var(--ink); }
+.ag-week-open { margin: 10px 0 0; }
+/* Week titles are h3 under the month h2; same look as the card h2. */
+.card > h3.ag-wk { margin: 0 0 10px; font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
