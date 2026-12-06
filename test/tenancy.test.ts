@@ -59,6 +59,16 @@ describe("multi-tenant isolation", () => {
     expect((await call(b, "GET", "/agenda/due")).body.overdue ?? []).toEqual([]);
   });
 
+  it("filters movements by group and by cash month, like the summary's drill-down", async () => {
+    // A card purchase on Dec 5 is paid in January: by date it is December, by cash date January.
+    await call(a, "POST", "/movements", { kind: "gasto", status: "real", date: "2026-12-05", accountId: card, conceptId: concept, amountCents: 700 });
+    const ids = (r: { body: { amountCents: number }[] }) => r.body.map((m) => m.amountCents).sort();
+    expect(ids(await call(a, "GET", `/movements?month=2026-12&kind=gasto&groupId=${group}`))).toEqual([1000, 700].sort());
+    expect(ids(await call(a, "GET", `/movements?month=2026-12&kind=gasto&groupId=${group}&by=cash`))).toEqual([1000]);
+    expect(ids(await call(a, "GET", `/movements?month=2027-01&groupId=${group}&by=cash`))).toEqual([700]);
+    expect((await call(b, "GET", `/movements?month=2026-12&groupId=${group}`)).body).toEqual([]);
+  });
+
   it("refuses to read, change or delete another user's rows", async () => {
     expect((await call(b, "PATCH", `/accounts/${bank}`, { name: "Mío" })).status).toBe(404);
     expect((await call(b, "PATCH", `/groups/${group}`, { name: "Mío" })).status).toBe(404);

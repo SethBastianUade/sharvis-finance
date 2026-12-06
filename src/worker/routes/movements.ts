@@ -53,6 +53,9 @@ const listQuery = z.object({
   status: z.enum(MOVEMENT_STATUSES).optional(),
   accountId: z.coerce.number().int().positive().optional(),
   q: z.string().trim().max(100).optional(),
+  groupId: z.coerce.number().int().positive().optional(),
+  // "cash" filters the range on cash_date, like the monthly summary (card purchases land in the month they are paid).
+  by: z.enum(["date", "cash"]).optional(),
 });
 
 const scopeOf = (v: string | undefined) => {
@@ -108,10 +111,12 @@ export const movements = new Hono<AppEnv>()
     if (!r.success) throw fail(400, r.error.issues.map((i) => i.message).join("; "));
     const f = r.data;
     const range = f.month ? monthRange(f.month) : f.from || f.to ? { from: f.from, to: f.to } : monthRange(todayAR().slice(0, 7));
+    const col = f.by === "cash" ? t.cashDate : t.date;
     const where: (SQL | undefined)[] = [
       eq(t.userId, uid(c)),
-      range.from ? gte(t.date, range.from) : undefined,
-      range.to ? lte(t.date, range.to) : undefined,
+      range.from ? gte(col, range.from) : undefined,
+      range.to ? lte(col, range.to) : undefined,
+      f.groupId ? eq(concepts.groupId, f.groupId) : undefined,
       f.kind ? eq(t.kind, f.kind) : undefined,
       f.status ? eq(t.status, f.status) : undefined,
       f.accountId ? or(eq(t.accountId, f.accountId), eq(t.toAccountId, f.accountId)) : undefined,
