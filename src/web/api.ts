@@ -139,7 +139,11 @@ export interface Due {
   days: { date: string; lines: Line[]; balanceCents: number }[];
   firstNegative: string | null;
   endCents: number;
+  /** Omitted months of monthly series that can still be undone. */
+  skipped: Skipped[];
 }
+export interface SkipRef { seriesId: number; seriesIndex: number }
+export interface Skipped extends SkipRef { date: string; cashDate: string; conceptName: string | null; note: string | null; amountCents: number; kind: Movement["kind"] }
 export interface Weeks {
   month: string;
   today: string;
@@ -170,5 +174,7 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   }
   return data as T;
 }
+
+export const unskip = (k: SkipRef) => api<{ deleted: number }>(`/agenda/skip?seriesId=${k.seriesId}&seriesIndex=${k.seriesIndex}`, { method: "DELETE" });
 
 export const errText = (e: unknown) => (e instanceof ApiError ? e.error : "No se pudo conectar con el servidor");

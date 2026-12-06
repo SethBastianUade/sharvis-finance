@@ -71,7 +71,8 @@ export async function context(d: Db, userId: number) {
   const [accs, statements, seriesRows, skips, infl, setting, monthly] = await Promise.all([
     d.select().from(accounts).where(eq(accounts.userId, userId)),
     d.select().from(cardStatements).where(eq(cardStatements.userId, userId)),
-    rows(d, userId, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries})`),
+    // Series with skips too, so a skipped month of a fully stored cut series can still be listed (and undone).
+    rows(d, userId, sql`${m.seriesId} IN (SELECT ${series.id} FROM ${series} WHERE ${expandableSeries} OR (${series.kind} = 'repeticion' AND EXISTS (SELECT 1 FROM series_skips k WHERE k.series_id = ${series.id})))`),
     d.select().from(seriesSkips).where(eq(seriesSkips.userId, userId)),
     d.select({ month: inflation.month, kind: inflation.kind, pctBp: inflation.pctBp }).from(inflation),
     d.select({ mode: userSettings.inflationAdjust }).from(userSettings).where(eq(userSettings.userId, userId)).get(),
@@ -112,6 +113,9 @@ export async function context(d: Db, userId: number) {
     inflationAdjust: mode,
     /** Virtual occurrences (never stored, not skipped) with a cash date up to `until`, past ones included. */
     virtual: (until: IsoDate): AgendaRow[] => expandSeries(stored, skipSet, until, cashDateOf).map((r) => ({ ...r, id: null })),
+    /** Skipped occurrences with a cash date in [from, until]: the same expansion, keeping only what was skipped. */
+    skipped: (from: IsoDate, until: IsoDate): AgendaRow[] =>
+      expandSeries(stored, new Set(), until, cashDateOf).filter((r) => r.cashDate >= from && skipSet.has(skipKey(r.seriesId, r.seriesIndex))),
     /** Future recurring amounts inflated as the user's setting says; everything else unchanged. */
     adjust: (list: AgendaRow[], today: IsoDate): AgendaRow[] => adjustRows(list, mode, infl as InflationRow[], today, baseMonthOf),
   };

@@ -5,7 +5,7 @@ import { Sheet } from "../components/Sheet";
 import { addMonth } from "../../shared/dates";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
-import { api, errText, type Account, type AgendaRow, type Due, type Line, type Weeks } from "../api";
+import { api, errText, unskip, type Account, type AgendaRow, type Due, type Line, type SkipRef, type Weeks } from "../api";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
@@ -26,6 +26,19 @@ export function Agenda() {
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const onOpen = (line: Line, today: string) => setOpen({ line, today });
   const done = () => (setOpen(null), setVersion((v) => v + 1));
+  // After Omitir: "Omitido", with Deshacer when the server says the month can come back.
+  const [toast, setToast] = useState<{ text: string; undo: SkipRef | null } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+  const skipped = (undo: SkipRef | null) => (done(), setToast({ text: "Omitido", undo }));
+  const undo = (k: SkipRef) =>
+    unskip(k).then(
+      () => (setToast(null), setVersion((v) => v + 1)),
+      (e) => setToast({ text: errText(e), undo: null }),
+    );
 
   return (
     <main class="screen">
@@ -36,9 +49,17 @@ export function Agenda() {
         <button aria-pressed={tab === "due"} onClick={() => choose("due")}>Vencimientos</button>
         <button aria-pressed={tab === "weeks"} onClick={() => choose("weeks")}>Semanas</button>
       </div>
-      {tab === "due" ? <Vencimientos key={version} names={names} onOpen={onOpen} /> : <Semanas key={version} names={names} onOpen={onOpen} />}
+      {tab === "due" ? <Vencimientos key={version} names={names} onOpen={onOpen} onUndo={undo} /> : <Semanas key={version} names={names} onOpen={onOpen} />}
       {open && open.line.type === "statement" && <StatementSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
-      {open && open.line.type === "movement" && <ConfirmSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
+      {open && open.line.type === "movement" && <ConfirmSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} onSkipped={skipped} />}
+      <div class="toast-wrap" role="status" aria-live="polite">
+        {toast && (
+          <div class="toast">
+            <span class="grow">{toast.text}</span>
+            {toast.undo && <button class="link" onClick={() => undo(toast.undo!)}>Deshacer</button>}
+          </div>
+        )}
+      </div>
     </main>
   );
 }
@@ -109,7 +130,7 @@ function Lines({ lines, today, names, onOpen }: { lines: Line[]; today: string; 
   );
 }
 
-function Vencimientos({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
+function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen; onUndo: (k: SkipRef) => void }) {
   const [due, setDue] = useState<Due | null>(null);
   const [error, setError] = useState("");
   useEffect(() => void api<Due>("/agenda/due").then(setDue, (e) => setError(errText(e))), []);
@@ -152,6 +173,27 @@ function Vencimientos({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
         </section>
       ))}
       {due.days.length === 0 && due.overdue.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+
+      {due.skipped.length > 0 && (
+        <details class="card">
+          <summary>Omitidos ({due.skipped.length})</summary>
+          <ul class="list">
+            {due.skipped.map((k) => {
+              const title = k.conceptName ?? k.note ?? "—";
+              return (
+                <li key={`${k.seriesId}:${k.seriesIndex}`} class="item" style={{ cursor: "default" }}>
+                  <span class="grow">
+                    <span class="title">{title}</span>
+                    <span class="sub">{shortDate(k.cashDate)}{k.conceptName && k.note ? ` · ${k.note}` : ""}</span>
+                  </span>
+                  <span class="money">{formatMoney(k.kind === "ingreso" ? k.amountCents : -k.amountCents)}</span>
+                  <button class="link" onClick={() => onUndo(k)} aria-label={`Deshacer omitir ${title} ${shortDate(k.cashDate)}`}>Deshacer</button>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      )}
     </>
   );
 }
@@ -208,7 +250,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
   );
 }
 
-function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line: Line; today: string; accounts: Account[]; names: Names; onClose: () => void; onDone: () => void }) {
+function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped }: { line: Line; today: string; accounts: Account[]; names: Names; onClose: () => void; onDone: () => void; onSkipped: (undo: SkipRef | null) => void }) {
   const r = line.rows[0]!;
   const [amount, setAmount] = useState(centsText(Math.abs(r.amountCents)));
   const [date, setDate] = useState(r.date);
@@ -225,7 +267,6 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line:
     setError("");
     try {
       await fn();
-      onDone();
     } catch (e) {
       setError(errText(e));
       setBusy(false);
@@ -242,11 +283,11 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone }: { line:
       ...(date !== r.date && { date }),
       ...(Number(accountId) !== r.accountId && { accountId: Number(accountId) }),
     };
-    void run(() => api("/agenda/confirm", { method: "POST", body }));
+    void run(() => api("/agenda/confirm", { method: "POST", body }).then(onDone));
   }
   function skip() {
     if (!window.confirm("¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.")) return;
-    void run(() => api("/agenda/skip", { method: "POST", body: target }));
+    void run(() => api<{ undo: SkipRef | null }>("/agenda/skip", { method: "POST", body: target }).then((r) => onSkipped(r.undo)));
   }
 
   return (

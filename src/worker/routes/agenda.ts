@@ -73,7 +73,11 @@ export const agenda = new Hono<AppEnv>()
     ]);
     const unpaid = await unpaidRows(d, ctx, paid, today);
     const due = dueItems(ctx.adjust(merge(stored, unpaid, ctx.virtual(until)), today), ctx.accs, bal.byBucket.disponible, today, until, paid);
-    return c.json({ today, until, openingCents: bal.byBucket.disponible, inflationAdjust: ctx.inflationAdjust, ...due });
+    // Omitted months that can be undone: from the start of last month (recent overdue ones) through `until`.
+    const skipped = ctx.skipped(monthRange(addMonth(today.slice(0, 7), -1)).from, until).sort((a, b) => a.cashDate.localeCompare(b.cashDate)).map((r) => ({
+      seriesId: r.seriesId, seriesIndex: r.seriesIndex, date: r.date, cashDate: r.cashDate, conceptName: r.conceptName, note: r.note, amountCents: r.amountCents, kind: r.kind,
+    }));
+    return c.json({ today, until, openingCents: bal.byBucket.disponible, inflationAdjust: ctx.inflationAdjust, ...due, skipped });
   })
 
   .get("/weeks", async (c) => {
@@ -187,7 +191,7 @@ export const agenda = new Hono<AppEnv>()
     if (body.type === "virtual") {
       await seriesMonth(d, userId, body.seriesId, body.seriesIndex);
       await d.insert(seriesSkips).values({ seriesId: body.seriesId, userId, seriesIndex: body.seriesIndex });
-      return c.json({ skipped: 1 });
+      return c.json({ skipped: 1, undo: { seriesId: body.seriesId, seriesIndex: body.seriesIndex } });
     }
 
     const found = await d
@@ -201,11 +205,11 @@ export const agenda = new Hono<AppEnv>()
     if (m.status === "real") throw fail(409, "Un movimiento confirmado se borra desde Movimientos");
     if (m.seriesId === null || found.seriesKind !== "repeticion") {
       await d.delete(t).where(eq(t.id, m.id));
-      return c.json({ skipped: 1 });
+      return c.json({ skipped: 1, undo: null });
     }
     const sid = m.seriesId;
     const skip = d.insert(seriesSkips).values({ seriesId: sid, userId, seriesIndex: m.seriesIndex! }).onConflictDoNothing();
-    const others = await d.select({ n: sql<number>`count(*)` }).from(t).where(eq(t.seriesId, sid)).get();
+    const others = await d.select({ n: sql<number>`count(*)`, first: sql<number>`min(${t.seriesIndex})` }).from(t).where(eq(t.seriesId, sid)).get();
     if (found.total === null && (others?.n ?? 0) === 1) {
       // The only stored row of an endless series is also its template: move it to the next month instead of
       // deleting it, so the series keeps going.
@@ -216,14 +220,16 @@ export const agenda = new Hono<AppEnv>()
       const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
       const date = addMonths(m.date, k - m.seriesIndex!);
       await d.batch([skip, d.update(t).set({ seriesIndex: k, date, cashDate: cashDateFor(date, account, 0, overrides) }).where(eq(t.id, m.id))]);
-      return c.json({ skipped: 1 });
+      return c.json({ skipped: 1, undo: null });
     }
     await d.batch([
       d.delete(t).where(eq(t.id, m.id)),
       skip,
       d.delete(series).where(and(eq(series.id, sid), sql`NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.seriesId} = ${sid})`)),
     ]);
-    return c.json({ skipped: 1 });
+    // Removing the skip brings a month back only as a virtual occurrence, which starts after the first stored row.
+    const undo = (others?.first ?? 0) < m.seriesIndex! ? { seriesId: sid, seriesIndex: m.seriesIndex! } : null;
+    return c.json({ skipped: 1, undo });
   })
 
   .delete("/skip", async (c) => {

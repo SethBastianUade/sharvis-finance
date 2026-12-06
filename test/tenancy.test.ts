@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/worker/auth/password";
 import { app } from "../src/worker/index";
 import { templateSql } from "../scripts/lib/template.ts";
+import { addMonth, todayAR } from "../src/shared/dates";
 import { d1, migratedDb } from "./d1-shim";
 
 let db: DatabaseSync;
@@ -128,6 +129,30 @@ describe("multi-tenant isolation", () => {
     const byId = Object.fromEntries(bal.accounts.map((x: any) => [x.id, x.balanceCents]));
     expect([byId[bank], byId[savings], bal.cards[0].debtCents, bal.cards[0].nextDueDate]).toEqual([500000 - 100000 - 20000, 100000 - 10000, 0, null]);
     expect((await call(b, "GET", "/balances")).body.cards).toEqual([]);
+  });
+
+  it("lists a skipped month in Agenda until it is undone, only for its owner", async () => {
+    const start = `${addMonth(todayAR().slice(0, 7), -2)}-01`;
+    await call(a, "POST", "/movements", { kind: "gasto", status: "previsto", date: start, accountId: bank, conceptId: concept, amountCents: 2000, repeat: { mode: "monthly" } });
+    const seriesId = (db.prepare("SELECT series_id AS s FROM movements WHERE date = ?").get(start) as { s: number }).s;
+    const lastMonth = { seriesId, seriesIndex: 2 };
+    const overdueKeys = (body: any) => body.overdue.map((l: any) => l.key);
+    expect(overdueKeys((await call(a, "GET", "/agenda/due")).body)).toContain(`v:${seriesId}:2`);
+
+    expect((await call(a, "POST", "/agenda/skip", { type: "virtual", ...lastMonth })).body.undo).toEqual(lastMonth);
+    let due = (await call(a, "GET", "/agenda/due")).body;
+    expect(due.skipped).toEqual([{ ...lastMonth, date: `${addMonth(start.slice(0, 7), 1)}-01`, cashDate: `${addMonth(start.slice(0, 7), 1)}-01`, conceptName: "Super", note: null, amountCents: 2000, kind: "gasto" }]);
+    expect(overdueKeys(due)).not.toContain(`v:${seriesId}:2`);
+
+    // Another user neither sees nor undoes it.
+    expect((await call(b, "GET", "/agenda/due")).body.skipped).toEqual([]);
+    expect((await call(b, "DELETE", `/agenda/skip?seriesId=${seriesId}&seriesIndex=2`)).body.deleted).toBe(0);
+    expect((await call(a, "GET", "/agenda/due")).body.skipped).toHaveLength(1);
+
+    expect((await call(a, "DELETE", `/agenda/skip?seriesId=${seriesId}&seriesIndex=2`)).body.deleted).toBe(1);
+    due = (await call(a, "GET", "/agenda/due")).body;
+    expect(due.skipped).toEqual([]);
+    expect(overdueKeys(due)).toContain(`v:${seriesId}:2`);
   });
 
   it("limits failed logins per email and per IP, not globally", async () => {
