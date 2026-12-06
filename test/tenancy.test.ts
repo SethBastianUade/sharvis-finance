@@ -155,6 +155,50 @@ describe("multi-tenant isolation", () => {
     expect(overdueKeys(due)).toContain(`v:${seriesId}:2`);
   });
 
+  it("keeps investment positions private and books a funded buy without double counting", async () => {
+    const broker = (await call(a, "POST", "/accounts", { name: "Broker", kind: "broker", bucket: "invertido" })).body.id;
+    db.prepare("INSERT INTO prices (source, ticker, price_cents, currency, fetched_at) VALUES ('data912_cedears', 'AAPL', 3040000, 'ARS', '2026-12-05T13:00:00Z'), ('dolarapi', 'MEP', 165940, 'ARS', '2026-12-05T13:00:00Z'), ('coingecko', 'tether', 100, 'USD', '2026-12-05T13:00:00Z')").run();
+    // 10 AAPL at $ 25.000 paid from the bank: transfer of $ 250.000 to the broker.
+    const buy = await call(a, "POST", "/investments", { accountId: broker, type: "cedear", ticker: "aapl", quantityE8: 10e8, avgPriceCents: 2500000, funding: { mode: "account", fromAccountId: bank, date: "2026-12-01" } });
+    expect([buy.status, buy.body.amountCents]).toEqual([201, 25000000]);
+    // 100 USDT she already had: no movement, valued at the MEP.
+    const had = await call(a, "POST", "/investments", { accountId: broker, type: "cripto", ticker: "USDT", quantityE8: 100e8, avgPriceCents: 100, funding: { mode: "none" } });
+    expect(had.status).toBe(201);
+
+    const inv = (await call(a, "GET", "/investments")).body;
+    expect(inv.accounts).toEqual([expect.objectContaining({ id: broker, cashCents: 0, totalCents: 30400000 + 16594000 })]);
+    expect(inv.totalCents).toBe(30400000 + 16594000);
+    expect(inv.totalUsdCents).toBe(Math.round(((30400000 + 16594000) * 100) / 165940));
+    expect(inv.positions.map((p: any) => [p.ticker, p.currency, p.valueCents])).toEqual([["AAPL", "ARS", 30400000], ["USDT", "USD", 16594000]]);
+    const bal = (await call(a, "GET", "/balances")).body;
+    expect(bal.buckets.invertido).toBe(30400000 + 16594000); // not + the 250.000 transferred
+    expect(bal.totalDisponibleCents).toBe(500000 - 25000000);
+    expect((await call(a, "GET", "/summary?month=2026-12")).body.kpis.invertidoCents).toBe(30400000 + 16594000);
+
+    // Selling half returns its cost to the broker's cash; the total moves only by the position's value.
+    await call(a, "PATCH", `/investments/${buy.body.id}`, { quantityE8: 5e8 });
+    const after = (await call(a, "GET", "/investments")).body;
+    expect(after.accounts[0].cashCents).toBe(12500000);
+    expect(after.totalCents).toBe(12500000 + 15200000 + 16594000);
+    // Manual price wins over the cache.
+    await call(a, "PATCH", `/investments/${buy.body.id}`, { priceMode: "manual", manualPriceCents: 100 });
+    expect((await call(a, "GET", "/investments")).body.positions.find((p: any) => p.ticker === "AAPL").priceCents).toBe(100);
+
+    // B sees nothing, and can neither change, delete nor buy into A's accounts.
+    expect((await call(b, "GET", "/investments")).body).toEqual(expect.objectContaining({ positions: [], accounts: [], totalCents: 0 }));
+    expect((await call(b, "PATCH", `/investments/${buy.body.id}`, { quantityE8: 1 })).status).toBe(404);
+    expect((await call(b, "DELETE", `/investments/${buy.body.id}`)).status).toBe(404);
+    const bBank = (await call(b, "POST", "/accounts", { name: "Banco", kind: "banco", bucket: "disponible" })).body.id;
+    const bBroker = (await call(b, "POST", "/accounts", { name: "Broker", kind: "broker", bucket: "invertido" })).body.id;
+    const order = { type: "cedear", ticker: "AAPL", quantityE8: 1e8, avgPriceCents: 100 };
+    expect((await call(b, "POST", "/investments", { ...order, accountId: broker, funding: { mode: "none" } })).status).toBe(400);
+    expect((await call(b, "POST", "/investments", { ...order, accountId: bBroker, funding: { mode: "account", fromAccountId: bank, date: "2026-12-01" } })).status).toBe(400);
+    expect((await call(a, "POST", "/investments", { ...order, accountId: bank, funding: { mode: "none" } })).status).toBe(400); // not invertido
+    expect(bBank).toBeGreaterThan(0);
+    expect((await call(a, "GET", "/investments")).body.positions).toHaveLength(2);
+    expect((await call(a, "DELETE", `/investments/${had.body.id}`)).status).toBe(200);
+  });
+
   it("limits failed logins per email and per IP, not globally", async () => {
     const fail = db.prepare("INSERT INTO login_attempts (ip, email, success) VALUES (?, ?, 0)");
     for (let i = 0; i < 5; i++) fail.run("1.1.1.1", "a@x.test");

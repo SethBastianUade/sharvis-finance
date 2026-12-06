@@ -12,6 +12,8 @@ import { agenda } from "./routes/agenda";
 import { concepts } from "./routes/concepts";
 import { groups } from "./routes/groups";
 import { inflationRoutes } from "./routes/inflation";
+import { investments } from "./routes/investments";
+import { refreshPrices } from "./prices";
 import { movements } from "./routes/movements";
 import { settings } from "./routes/settings";
 import { summaryRoutes } from "./routes/summary";
@@ -42,11 +44,13 @@ app.route("/inflation", inflationRoutes);
 app.route("/", summaryRoutes);
 app.route("/agenda", agenda);
 app.route("/settings", settings);
+app.route("/investments", investments);
 
 export default {
   fetch: app.fetch,
-  // Cron Trigger (wrangler.jsonc): refreshes inflation from the BCRA; failures keep the previous data.
+  // Cron Trigger (wrangler.jsonc): refreshes inflation (BCRA) and the price cache; failures keep the previous data.
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(refreshInflation(drizzle(env.DB, { schema })));
+    const d = drizzle(env.DB, { schema });
+    ctx.waitUntil(Promise.all([refreshInflation(d), refreshPrices(d)]));
   },
 } satisfies ExportedHandler<Env>;

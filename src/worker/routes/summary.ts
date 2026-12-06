@@ -16,6 +16,7 @@ import * as schema from "../db/schema";
 import { accounts, cardStatements, concepts, groups, inflation, movements as m, series, seriesSkips, userSettings } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
 import { fail } from "../http";
+import { withInvested } from "./investments";
 
 export type Db = DrizzleD1Database<typeof schema>;
 
@@ -224,6 +225,7 @@ export const summaryRoutes = new Hono<AppEnv>()
       end = { cents: p.months.at(-1)!.netCents, kind: "proyectado" };
     }
     const cpi = rateFor(month, ctx.inflation);
+    bal = await withInvested(d, ctx.userId, ctx.accs, bal);
     return c.json({
       month,
       today,
@@ -286,7 +288,8 @@ export const summaryRoutes = new Hono<AppEnv>()
     const cardIds = cards.map((a) => a.id);
     const until = monthRange(addMonth(today.slice(0, 7), 1)).to;
     const [bal, paid, purchases, upcoming] = await Promise.all([
-      balancesAt(d, ctx, today),
+      // Invertido accounts: cash plus the market value of their positions.
+      balancesAt(d, ctx, today).then((b) => withInvested(d, ctx.userId, ctx.accs, b)),
       paidMap(d, ctx.userId),
       cardIds.length
         ? d

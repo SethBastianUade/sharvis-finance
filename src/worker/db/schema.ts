@@ -251,3 +251,57 @@ export const userSettings = sqliteTable(
     check("user_settings_amounts_view", sql`${t.amountsView} IN ('nominal', 'real')`),
   ],
 );
+
+export const POSITION_TYPES = ["cedear", "letra", "cripto", "otro"] as const;
+export const PRICE_MODES = ["auto", "manual"] as const;
+
+/**
+ * A holding inside an invertido account (broker or wallet). Quantity is scaled by 1e8 (exact for crypto); prices are
+ * cents of `currency` per unit, letras per 100 VN (see src/shared/investments.ts).
+ */
+export const positions = sqliteTable(
+  "positions",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    userId: owner(),
+    accountId: integer("account_id").notNull().references(() => accounts.id),
+    type: text("type", { enum: POSITION_TYPES }).notNull(),
+    ticker: text("ticker").notNull(),
+    currency: text("currency", { enum: CURRENCIES }).notNull(),
+    quantityE8: integer("quantity_e8").notNull(),
+    avgPriceCents: integer("avg_price_cents").notNull(),
+    // "Precio de referencia": a starting price the user picks, to see the return since `refDate`.
+    refPriceCents: integer("ref_price_cents"),
+    refDate: text("ref_date"),
+    // auto = the price cache (falls back to manualPriceCents without a cached price); manual = always the user's price.
+    priceMode: text("price_mode", { enum: PRICE_MODES }).notNull().default("auto"),
+    manualPriceCents: integer("manual_price_cents"),
+    // ARS cents taken out of the account's cash when bought "from an account" (the transfer put them there); NULL =
+    // "ya la tenía". Keeps the Invertido total from counting the same money twice (investedByAccount).
+    bookedCents: integer("booked_cents"),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at").$onUpdate(() => new Date().toISOString().slice(0, 19) + "Z"),
+  },
+  (t) => [
+    index("positions_user_idx").on(t.userId),
+    check("positions_type", sql`${t.type} IN ('cedear', 'letra', 'cripto', 'otro')`),
+    check("positions_price_mode", sql`${t.priceMode} IN ('auto', 'manual')`),
+    check("positions_quantity", sql`${t.quantityE8} > 0`),
+    check("positions_prices", sql`${t.avgPriceCents} >= 0 AND (${t.refPriceCents} IS NULL OR ${t.refPriceCents} > 0)
+      AND (${t.manualPriceCents} IS NULL OR ${t.manualPriceCents} > 0) AND (${t.bookedCents} IS NULL OR ${t.bookedCents} >= 0)`),
+    check("positions_manual", sql`${t.priceMode} = 'auto' OR ${t.manualPriceCents} IS NOT NULL`),
+  ],
+);
+
+/** Global price cache, like `inflation`: the last price each source gave for a ticker, kept when a refresh fails. */
+export const prices = sqliteTable(
+  "prices",
+  {
+    source: text("source").notNull(), // data912_cedears | data912_notes | coingecko | dolarapi
+    ticker: text("ticker").notNull(), // symbol, CoinGecko id, or MEP
+    priceCents: integer("price_cents").notNull(),
+    currency: text("currency", { enum: CURRENCIES }).notNull(),
+    fetchedAt: text("fetched_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.source, t.ticker] })],
+);

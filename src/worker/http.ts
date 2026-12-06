@@ -22,6 +22,9 @@ const CHECK_MESSAGES: Record<string, string> = {
   movements_kind_shape: "La combinación de tipo, cuenta destino y concepto no es válida",
   movements_amount_sign: "El monto debe ser mayor a cero",
   movements_share: "Mi parte debe estar entre 0 y el monto",
+  positions_quantity: "La cantidad tiene que ser mayor a cero",
+  positions_prices: "Revisá los precios: tienen que ser mayores a cero",
+  positions_manual: "Con precio manual, cargá el precio actual",
   card_statements_order: "El vencimiento tiene que ser después del cierre",
 };
 
