@@ -42,7 +42,7 @@ npm run cf-typegen         # regenera worker-configuration.d.ts si cambia wrangl
 
 ## Usuarios
 
-La app es multiusuario: cada usuario ve solo sus cuentas, movimientos y configuración. No hay registro ni "olvidé mi contraseña": los usuarios se crean (o se les cambia la contraseña) desde la terminal. El script hashea la contraseña con el mismo código que usa el Worker y borra las sesiones abiertas de ese usuario.
+La app es multiusuario: cada usuario ve solo sus cuentas, movimientos y configuración. No hay registro ni "olvidé mi contraseña": los usuarios se crean (o se les resetea la contraseña) desde la terminal. Una vez adentro, cada uno puede cambiar la suya en Ajustes → Cuenta → Cambiar contraseña (pide la actual y cierra la sesión en los otros dispositivos). El script hashea la contraseña con el mismo código que usa el Worker y borra las sesiones abiertas de ese usuario.
 
 ```bash
 npm run set-password -- vos@ejemplo.com                     # D1 local, toma AUTH_PEPPER de .dev.vars; pide la contraseña sin mostrarla (mín. 12)
@@ -64,6 +64,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `POST /login`, `POST /logout` | Públicas. Login con email y contraseña; logout borra la sesión |
 | `GET /health` | Pública. Chequeo de que la D1 responde |
 | `GET /me` | Usuario de la sesión |
+| `POST /password` | Cambia la contraseña: `{ currentPassword, newPassword }` (nueva de 12 a 500 caracteres y distinta de la actual). Actual incorrecta: 401 y cuenta como intento fallido (429 con 5 en 15 minutos, igual que el login). Rehashea con sal nueva y borra las otras sesiones del usuario; la actual sigue |
 | `GET`, `POST /accounts` · `PATCH /accounts/:id` | Cuentas y tarjetas (se desactivan, no se borran) |
 | `GET /accounts/:id/statements?from=YYYY-MM&count=N` | Próximos resúmenes de una tarjeta: cierre y vencimiento por regla o corregidos (`overridden`) |
 | `PUT`, `DELETE /accounts/:id/statements/:month` | Corrige un resumen con las fechas reales, o lo vuelve a la regla; las cuotas se reacomodan |
@@ -294,6 +295,7 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
   - **Contraseña con PBKDF2-SHA256 a 50.000 iteraciones**, sal por usuario y pepper. Es menos de lo que se recomienda hoy (600k), pero el plan gratuito da 10 ms de CPU por request y 50k ya ronda los 7 ms. El pepper y una contraseña larga compensan. bcrypt/argon2 no están en WebCrypto.
   - **Sesiones en D1, no JWT.** La cookie lleva un token al azar y la base guarda solo su SHA-256. Así el logout y el cambio de contraseña cortan las sesiones al instante (un JWT sigue valiendo hasta que vence). La sesión se extiende como mucho una vez por día para no escribir en D1 en cada request.
   - **CSRF:** la cookie es `SameSite=Strict` y además el middleware `csrf` de Hono rechaza formularios de otro origen. Es el equivalente al `CsrfFilter` de Spring, pero por chequeo de `Origin` en lugar de token, que alcanza porque la API solo acepta JSON del mismo origen.
-  - **Límite de intentos:** 5 logins fallidos en 15 minutos bloquean ese email (venga de donde venga) y esa IP (para cualquier email). Así nadie prueba contraseñas sin límite, y los errores de tipeo de un usuario no bloquean a otro.
+  - **Límite de intentos:** 5 logins fallidos en 15 minutos bloquean ese email (venga de donde venga) y esa IP (para cualquier email). Así nadie prueba contraseñas sin límite, y los errores de tipeo de un usuario no bloquean a otro. Poner mal la contraseña actual al cambiarla suma a la misma cuenta, así una sesión robada no sirve para adivinarla.
+  - **Cambio de contraseña:** pide la actual aunque haya sesión, usa sal nueva y las iteraciones vigentes, y cierra las demás sesiones del usuario (las de otros dispositivos) dejando la del que la cambió.
 - **Multiusuario en una sola base.** Cada tabla con datos de un usuario (cuentas, grupos, conceptos, series, movimientos, correcciones de resumen, meses omitidos, posiciones) tiene `user_id`, y cada consulta filtra por el usuario de la sesión. La inflación, la caché de precios y el estado del cron son de todos. En Spring esto se suele resolver con `@TenantId` o un `@Filter` de Hibernate que agrega el `WHERE` solo; con Drizzle no hay esa capa, así que el filtro es explícito en cada ruta, y cada id que llega en un body (cuenta, concepto, grupo, cuenta de pago, serie) se busca dentro del usuario antes de usarlo: un id ajeno da 404/400 como si no existiera. Eso es la defensa contra IDOR, y [`test/tenancy.test.ts`](test/tenancy.test.ts) corre la app real con dos usuarios para comprobarlo. La migración `0004` agrega la columna nullable (SQLite no deja agregar una foreign key `NOT NULL`), asigna todo lo existente al primer usuario y usa triggers para que nunca quede `NULL`; los nombres pasan a ser únicos por usuario.
 - **La moneda sale de la cuenta.** Un movimiento hereda la moneda de su cuenta; por ahora no hay transferencias entre cuentas de distinta moneda.

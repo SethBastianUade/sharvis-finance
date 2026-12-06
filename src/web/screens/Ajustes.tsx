@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { navigate } from "../router";
 import { REAL_HELP } from "../real";
+import { Sheet } from "../components/Sheet";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
@@ -13,7 +14,7 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 const label = (list: readonly (readonly [string, string])[], v: string | null) => list.find(([k]) => k === v)?.[1] ?? v ?? "";
 
-export function Ajustes() {
+export function Ajustes({ email, onLogout }: { email: string; onLogout: () => void }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [groups, setGroups] = useState<Group[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
@@ -120,7 +121,78 @@ export function Ajustes() {
       </Section>
 
       <Inflation />
+
+      <AccountSection email={email} onLogout={onLogout} />
     </main>
+  );
+}
+
+function AccountSection({ email, onLogout }: { email: string; onLogout: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
+  async function logout() {
+    await api("/logout", { method: "POST" }).catch(() => {});
+    onLogout();
+    navigate("/");
+  }
+  return (
+    <section style={{ marginTop: 22 }}>
+      <h2>Cuenta</h2>
+      <p class="muted" style={{ margin: "0 0 12px", overflowWrap: "anywhere" }}>Ingresaste como <strong style={{ fontFamily: "var(--font-num)" }}>{email}</strong></p>
+      {done && <p class="pos" role="status">Contraseña cambiada. Cerramos la sesión en tus otros dispositivos.</p>}
+      <div class="row">
+        <button class="btn secondary" onClick={() => (setDone(false), setOpen(true))}>Cambiar contraseña</button>
+        <button class="btn danger" onClick={logout}>Cerrar sesión</button>
+      </div>
+      {open && <PasswordSheet email={email} onClose={() => setOpen(false)} onDone={() => (setOpen(false), setDone(true))} />}
+    </section>
+  );
+}
+
+function PasswordSheet({ email, onClose, onDone }: { email: string; onClose: () => void; onDone: () => void }) {
+  const [v, setV] = useState({ current: "", next: "", again: "" });
+  const [show, setShow] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: Event) {
+    e.preventDefault();
+    if (v.next.length < 12) return setError("La nueva contraseña tiene que tener al menos 12 caracteres");
+    if (v.next !== v.again) return setError("Las contraseñas nuevas no coinciden");
+    if (v.next === v.current) return setError("La nueva contraseña tiene que ser distinta de la actual");
+    setBusy(true);
+    setError("");
+    try {
+      await api("/password", { method: "POST", body: { currentPassword: v.current, newPassword: v.next } });
+      onDone();
+    } catch (x) {
+      setError(errText(x));
+      setBusy(false);
+    }
+  }
+  const type = (show ? "text" : "password") as "password"; // preact's input types are a union by `type`, so a toggled one needs the cast
+  const field = (key: keyof typeof v, text: string, autocomplete: "current-password" | "new-password") => (
+    <label class="field">
+      <span>{text}</span>
+      <input class="input" type={type} autocomplete={autocomplete} required minLength={key === "current" ? 1 : 12} maxLength={500}
+        value={v[key]} onInput={(e) => setV({ ...v, [key]: e.currentTarget.value })} />
+    </label>
+  );
+  return (
+    <Sheet title="Cambiar contraseña" onClose={onClose}>
+      <form onSubmit={submit}>
+        {/* Lets password managers tie the new password to this account. */}
+        <input type="text" name="username" autocomplete="username" value={email} readOnly hidden />
+        {field("current", "Contraseña actual", "current-password")}
+        {field("next", "Nueva contraseña (mín. 12)", "new-password")}
+        {field("again", "Repetí la nueva", "new-password")}
+        <label class="check"><input type="checkbox" checked={show} onChange={(e) => setShow(e.currentTarget.checked)} /> Mostrar contraseñas</label>
+        {error && <p class="error" role="alert">{error}</p>}
+        <div class="row" style={{ marginTop: 12 }}>
+          <button type="button" class="btn secondary" onClick={onClose}>Cancelar</button>
+          <button class="btn" disabled={busy}>{busy ? "Guardando…" : "Cambiar"}</button>
+        </div>
+      </form>
+    </Sheet>
   );
 }
 

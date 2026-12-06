@@ -181,7 +181,8 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && path !== "/login") onUnauthorized();
+    // A wrong current password on /password is a 401 too, but the session is still fine.
+    if (res.status === 401 && path !== "/login" && path !== "/password") onUnauthorized();
     throw new ApiError(res.status, (data as { error?: string }).error ?? `Error ${res.status}`);
   }
   return data as T;

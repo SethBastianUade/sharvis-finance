@@ -52,7 +52,7 @@ function App() {
       ) : path === "/agenda" ? (
         <Agenda />
       ) : path === "/ajustes" ? (
-        <Ajustes key={full} />
+        <Ajustes key={full} email={me.email} onLogout={() => setMe(null)} />
       ) : (
         <Inicio onLogout={() => setMe(null)} />
       )}
