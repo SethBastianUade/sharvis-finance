@@ -130,6 +130,19 @@ textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
 
 /* Inicio hero: the KPI carousel, edge to edge, most of the first phone screen. */
 .hero { position: relative; overflow: hidden; height: clamp(380px, 60svh, 520px); margin: 6px calc(-1 * var(--gutter)) 0; }
+/* "Ver →" under the front card: the card itself opens on tap; this makes it visible and reachable by keyboard. */
+.hero-cta {
+  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
+  min-height: var(--tap); padding: 0 18px; border: 1px solid rgba(140, 246, 255, 0.35); border-radius: 999px;
+  background: rgba(3, 6, 15, 0.55); backdrop-filter: blur(6px); color: var(--accent-2);
+  font-family: var(--font-num); font-size: var(--fs-small); letter-spacing: 0.04em; text-transform: uppercase;
+}
+.hero-cta:active { background: rgba(58, 210, 255, 0.14); }
+.kpi-link { display: block; color: inherit; min-height: var(--tap); }
+.kpi-link > .sub:first-child { color: var(--accent-2); }
+.empty { display: grid; gap: 14px; justify-items: start; }
+.sublist { border-top: 0; margin: 0 0 10px 14px; }
+.sublist .item { min-height: 52px; }
 
 /* Lists: rows on the page, hairlines between them. */
 .day { margin-top: 22px; }

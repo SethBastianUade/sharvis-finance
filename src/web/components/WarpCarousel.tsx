@@ -1,7 +1,8 @@
 // @ts-nocheck — vendored third-party component (Warp Carousel by Louis Studios, via 21st.dev), kept close to the original;
 // it predates this repo's noUncheckedIndexedAccess. Local changes: React comes from preact/compat; bigger captions
 // with a wrapped footer and a smaller numeral cap (KPIs, not percentages); back faces are drawn readable instead of
-// mirrored (faceYaw); side taps start just past the front card, since Inicio crops the stage to the phone width.
+// mirrored (faceYaw); side taps start just past the front card, since Inicio crops the stage to the phone width;
+// a tap on the front card or Enter calls onActivate.
 // Warp Carousel by Louis Studios.
 // 140+ more hand-made React components at https://studios.lou15.com/?ref=21st-code
 
@@ -43,6 +44,8 @@ export interface WarpCarouselProps {
   defaultIndex?: number;
   /** Called when the front card should change: autoplay, drag, click, or arrow keys. */
   onIndexChange?: (index: number) => void;
+  /** Local change: a tap (no drag) on the front card, or Enter, opens it. */
+  onActivate?: (index: number) => void;
   /** Spin to the next card on a timer. */
   autoplay?: boolean;
   /** Seconds between autoplay spins. Longer intervals only stretch the slow tail of the spin; shorter ones compress the whole curve. */
@@ -1020,6 +1023,7 @@ export function WarpCarousel({
   index,
   defaultIndex = 0,
   onIndexChange,
+  onActivate,
   autoplay = true,
   interval = 3.6667,
   step = 2,
@@ -1071,8 +1075,8 @@ export function WarpCarousel({
     visible: true,
     hiddenAt: 0,
   });
-  const props = React.useRef({ onIndexChange, controlled, autoplay, gap, stepN, seconds, reduced, realCount });
-  props.current = { onIndexChange, controlled, autoplay, gap, stepN, seconds, reduced, realCount };
+  const props = React.useRef({ onIndexChange, onActivate, controlled, autoplay, gap, stepN, seconds, reduced, realCount });
+  props.current = { onIndexChange, onActivate, controlled, autoplay, gap, stepN, seconds, reduced, realCount };
   const handles = React.useRef<{ kick: () => void; draw: () => void }>({ kick: () => {}, draw: () => {} });
 
   const lastIndex = React.useRef(current);
@@ -1401,6 +1405,7 @@ export function WarpCarousel({
       const u = (e.clientX - r.left - r.width / 2) / Math.min(r.width / 720, r.height / 440);
       if (u > 132) request(lastIndex.current + 1);
       else if (u < -132) request(lastIndex.current - 1);
+      else props.current.onActivate?.(mod(lastIndex.current, props.current.realCount));
       return;
     }
     if (now - L.lastT > 0.08) L.v = 0;
@@ -1419,6 +1424,11 @@ export function WarpCarousel({
     handles.current.kick();
   };
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "Enter" && props.current.onActivate) {
+      e.preventDefault();
+      props.current.onActivate(mod(lastIndex.current, props.current.realCount));
+      return;
+    }
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
     e.preventDefault();
     request(lastIndex.current + (e.key === "ArrowRight" ? 1 : -1));

@@ -9,11 +9,14 @@ import { Ajustes } from "./screens/Ajustes";
 import { Inicio } from "./screens/Inicio";
 import { Agenda } from "./screens/Agenda";
 import { Cuentas } from "./screens/Cuentas";
+import { Gastos } from "./screens/Gastos";
+import { Proyeccion } from "./screens/Proyeccion";
 
 type Me = { id: number; email: string };
 
 function App() {
-  const path = usePath();
+  const full = usePath();
+  const path = full.split("?")[0]!;
   // undefined = still checking the session, null = logged out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   useEffect(() => {
@@ -29,17 +32,21 @@ function App() {
   return (
     <div onClick={onLinkClick}>
       {path === "/movimientos" ? (
-        <Movimientos />
+        <Movimientos key={full} />
       ) : acct ? (
         <Movimientos key={path} accountId={acct[1]!} />
       ) : path === "/cuentas" ? (
-        <Cuentas />
+        <Cuentas key={full} />
+      ) : path === "/gastos" ? (
+        <Gastos />
+      ) : path === "/proyeccion" ? (
+        <Proyeccion />
       ) : path === "/cargar" || edit ? (
         <Cargar key={path} editId={edit ? Number(edit[1]) : null} />
       ) : path === "/agenda" ? (
         <Agenda />
       ) : path === "/ajustes" ? (
-        <Ajustes />
+        <Ajustes key={full} />
       ) : (
         <Inicio onLogout={() => setMe(null)} />
       )}
@@ -115,7 +122,8 @@ const Icon = ({ d }: { d: keyof typeof icons }) => (
 );
 
 function Nav({ path }: { path: string }) {
-  const cur = (p: string) => (path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) ? "page" : undefined);
+  const cur = (p: string) =>
+    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) || (p === "/" && (path === "/gastos" || path === "/proyeccion")) ? "page" : undefined;
   return (
     <nav class="nav" aria-label="Principal">
       <a href="/" aria-current={cur("/")}><Icon d="home" />Inicio</a>

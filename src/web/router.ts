@@ -7,10 +7,11 @@ export function navigate(path: string, state?: unknown) {
   dispatchEvent(new PopStateEvent("popstate"));
 }
 
+/** The current path with its query ("/cuentas?bucket=invertido"), so a change of query alone re-renders too. */
 export function usePath(): string {
-  const [path, setPath] = useState(location.pathname);
+  const [path, setPath] = useState(location.pathname + location.search);
   useEffect(() => {
-    const on = () => setPath(location.pathname);
+    const on = () => setPath(location.pathname + location.search);
     addEventListener("popstate", on);
     return () => removeEventListener("popstate", on);
   }, []);
