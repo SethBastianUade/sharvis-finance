@@ -190,3 +190,22 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
 export const unskip = (k: SkipRef) => api<{ deleted: number }>(`/agenda/skip?seriesId=${k.seriesId}&seriesIndex=${k.seriesIndex}`, { method: "DELETE" });
 
 export const errText = (e: unknown) => (e instanceof ApiError ? e.error : "No se pudo conectar con el servidor");
+
+export type PositionType = "cedear" | "letra" | "cripto" | "otro";
+export interface InvPosition {
+  id: number; accountId: number; accountName: string; type: PositionType; ticker: string; currency: Currency;
+  quantityE8: number; avgPriceCents: number; refPriceCents: number | null; refDate: string | null;
+  priceMode: "auto" | "manual"; manualPriceCents: number | null; bookedCents: number | null;
+  priceCents: number | null; priceFrom: "auto" | "manual" | null; priceAsOf: string | null;
+  valueCents: number | null; costCents: number | null; resultCents: number | null; resultBp: number | null; refBp: number | null;
+}
+export interface Investments {
+  positions: InvPosition[];
+  accounts: { id: number; name: string; currency: Currency; active: boolean; cashCents: number; totalCents: number }[];
+  totalCents: number;
+  totalUsdCents: number | null;
+  mep: { priceCents: number; fetchedAt: string } | null;
+  checkedAt: string | null;
+  error: string | null;
+  sources: string;
+}

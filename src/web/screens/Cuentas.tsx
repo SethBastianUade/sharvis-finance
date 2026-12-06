@@ -79,6 +79,7 @@ export function Cuentas() {
                   <h2>{label}</h2>
                   <span class="money">{formatMoney(b.buckets[key])}</span>
                 </div>
+                {key === "invertido" && <a href="/inversiones" class="link" style={{ display: "inline-flex", alignItems: "center", paddingLeft: 0 }}>Ver inversiones →</a>}
                 <ul class="list">
                   {list.map((a) => <AccountRow key={a.id} a={a} />)}
                 </ul>

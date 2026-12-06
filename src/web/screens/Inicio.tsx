@@ -53,7 +53,7 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
     { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}` },
     { title: `Te queda en\n${long(m)}`, cents: c(k.finDeMes.cents, m), footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
     ...runway,
-    { title: "Invertido", cents: k.invertidoCents, footer: "Brokers e inversiones", to: "/cuentas?bucket=invertido" },
+    { title: "Invertido", cents: k.invertidoCents, footer: "Al precio de hoy, con el efectivo del broker", to: "/inversiones" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
   ];
 }

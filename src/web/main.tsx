@@ -12,6 +12,7 @@ import { Cuentas } from "./screens/Cuentas";
 import { Gastos } from "./screens/Gastos";
 import { Proyeccion } from "./screens/Proyeccion";
 import { Cobertura } from "./screens/Cobertura";
+import { Inversiones } from "./screens/Inversiones";
 
 type Me = { id: number; email: string };
 
@@ -36,6 +37,8 @@ function App() {
         <Movimientos key={full} />
       ) : acct ? (
         <Movimientos key={path} accountId={acct[1]!} />
+      ) : path === "/inversiones" || (path === "/cuentas" && full.includes("bucket=invertido")) ? (
+        <Inversiones />
       ) : path === "/cuentas" ? (
         <Cuentas key={full} />
       ) : path === "/gastos" ? (
@@ -126,7 +129,7 @@ const Icon = ({ d }: { d: keyof typeof icons }) => (
 
 function Nav({ path }: { path: string }) {
   const cur = (p: string) =>
-    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) || (p === "/" && (path === "/gastos" || path === "/proyeccion" || path === "/cobertura")) ? "page" : undefined;
+    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos" || path === "/inversiones")) || (p === "/" && (path === "/gastos" || path === "/proyeccion" || path === "/cobertura")) ? "page" : undefined;
   return (
     <nav class="nav" aria-label="Principal">
       <a href="/" aria-current={cur("/")}><Icon d="home" />Inicio</a>
