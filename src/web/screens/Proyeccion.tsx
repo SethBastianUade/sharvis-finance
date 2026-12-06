@@ -1,7 +1,8 @@
 // Proyección: each of the next 12 months on its own (what is left that month, not carried over), with the numbers behind it.
 import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
-import { api, errText, type Projection } from "../api";
+import { api, errText, type Projection, type Runway } from "../api";
+import { coverageText, runsOutText } from "./Cobertura";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -57,7 +58,9 @@ export function Proyeccion() {
   const [p, setP] = useState<Projection | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(new URLSearchParams(location.search).get("month"));
+  const [r, setR] = useState<Runway | null>(null);
   useEffect(() => void api<Projection>("/projection?months=12").then(setP, (e) => setError(errText(e))), []);
+  useEffect(() => void api<Runway>("/runway").then(setR, () => {}), []);
 
   return (
     <main class="screen">
@@ -72,6 +75,12 @@ export function Proyeccion() {
         <>
           <section style={{ marginTop: 18 }}>
             <ProjectionChart p={p} picked={open} onPick={(m) => setOpen((o) => (o === m ? null : m))} />
+            {r && (
+              <p class="muted" style={{ margin: "8px 0 0" }}>
+                Con lo que cobrás y tus gastos esenciales te alcanza hasta <strong>{runsOutText(r)}</strong>; sin cobrar, {coverageText(r)}.{" "}
+                <a href="/cobertura" class="link" style={{ padding: 0 }}>Cobertura →</a>
+              </p>
+            )}
           </section>
           <ul class="list" style={{ marginTop: 18 }}>
             {p.months.map((m) => {

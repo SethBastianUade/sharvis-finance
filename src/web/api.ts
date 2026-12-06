@@ -53,6 +53,18 @@ export interface Projection {
   }[];
   inflationAdjust: InflationAdjust;
 }
+/** "Te alcanza hasta" (GET /runway): scenario A month by month, and coverage with no income (scenario B). */
+export interface Runway {
+  today: string;
+  closedMonths: string[];
+  inflationAdjust: InflationAdjust;
+  disponibleCents: number;
+  levelCents: number;
+  months: { month: string; ingresosCents: number; cuotasCents: number; essentialCents: number; balanceCents: number }[];
+  runsOutMonth: string | null;
+  coverageMonths: number | null;
+  coverageDate: string | null;
+}
 export type InflationAdjust = "none" | "gastos" | "ingresos" | "ambos";
 export interface Balances {
   accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number }[];

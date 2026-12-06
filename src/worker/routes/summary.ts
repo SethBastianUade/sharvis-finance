@@ -9,6 +9,7 @@ import { addMonth, monthRange, todayAR, type IsoDate } from "../../shared/dates"
 import { adjustRows, rateFor, realChangeBp, type AdjustMode, type InflationRow } from "../../shared/inflation";
 import { cashDateFor } from "../../shared/movements";
 import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, summaryMonth, type FlowRow, type SeriesRow } from "../../shared/summary";
+import { essentialLevel, plannedFlows, runway } from "../../shared/runway";
 import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
 import * as schema from "../db/schema";
@@ -259,6 +260,23 @@ export const summaryRoutes = new Hono<AppEnv>()
       openingCents: p.bal.byBucket.disponible,
       inflationAdjust: ctx.inflationAdjust,
     });
+  })
+  // "Te alcanza hasta": Disponible today against planned ingresos, the essential level (last 3 closed months) and
+  // non-essential card installments, 24 months ahead; plus how long Disponible lasts with no income.
+  .get("/runway", async (c) => {
+    const today = todayAR(), first = today.slice(0, 7);
+    const d = db(c);
+    const ctx = await context(d, uid(c));
+    const closed = [-3, -2, -1].map((n) => addMonth(first, n));
+    const until = monthRange(addMonth(first, 23)).to;
+    const [bal, past, future] = await Promise.all([
+      balancesAt(d, ctx, today),
+      rows(d, ctx.userId, and(eq(m.kind, "gasto"), eq(m.status, "real"), gte(m.cashDate, `${closed[0]}-01`), lte(m.cashDate, monthRange(closed[2]!).to))),
+      rows(d, ctx.userId, and(lte(m.cashDate, until), or(eq(m.status, "previsto"), gte(m.cashDate, today)))),
+    ]);
+    const level = essentialLevel(past, closed);
+    const flows = plannedFlows(ctx.adjust([...future, ...ctx.virtual(until)], today), first, 24, today);
+    return c.json({ today, closedMonths: closed, inflationAdjust: ctx.inflationAdjust, ...runway(bal.byBucket.disponible, level, flows, today) });
   })
   .get("/balances", async (c) => {
     const today = todayAR();

@@ -2,10 +2,11 @@
 import { useEffect, useState } from "preact/hooks";
 import { addMonth } from "../../shared/dates";
 import { compactMoney, formatMoney } from "../../shared/money";
-import { api, errText, type Projection, type Summary } from "../api";
+import { api, errText, type Projection, type Runway, type Summary } from "../api";
 import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
 import { ProjectionChart } from "./Proyeccion";
+import { coverageText, runsOutText } from "./Cobertura";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -29,17 +30,27 @@ function useReducedMotion() {
   return reduced;
 }
 
-interface Kpi { title: string; cents: number; footer: string; to: string }
+/** `big`: a card that shows words (a date) instead of an amount. */
+interface Kpi { title: string; cents: number; footer: string; to: string; big?: { value: string; unit: string; text: string } }
 
-function kpis(s: Summary): Kpi[] {
+function kpis(s: Summary, r: Runway | null): Kpi[] {
   const k = s.kpis, m = s.month;
   const vsPrev = k.gastoChangeBp === null ? "sin mes anterior" : `${pct(k.gastoChangeBp)} vs ${short(addMonth(m, -1))}`;
   const vsCpi = k.cpi ? ` · IPC ${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? " (esperado)" : ""}` : "";
+  const runway: Kpi[] = r
+    ? [{
+        title: "Te alcanza\nhasta", cents: 0, footer: `Sin cobrar: ${coverageText(r)}`, to: "/cobertura",
+        big: r.runsOutMonth
+          ? { value: short(r.runsOutMonth), unit: r.runsOutMonth.slice(0, 4), text: runsOutText(r) }
+          : { value: `+${r.months.length}`, unit: "meses", text: runsOutText(r) },
+      }]
+    : [];
   return [
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
     { title: `Gasto de\n${long(m)}`, cents: k.gastoCents, footer: `Mi parte · ${vsPrev}${vsCpi}`, to: `/gastos?month=${m}` },
     { title: `Ingresos de\n${long(m)}`, cents: k.ingresosCents, footer: "Sin reintegros; el sueldo cuenta el mes que paga", to: `/movimientos?kind=ingreso&month=${m}` },
     { title: `Te queda en\n${long(m)}`, cents: k.finDeMes.cents, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : ""), to: `/proyeccion?month=${m}` },
+    ...runway,
     { title: "Invertido", cents: k.invertidoCents, footer: "Brokers e inversiones", to: "/cuentas?bucket=invertido" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
   ];
@@ -49,6 +60,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
   const [month, setMonth] = useState<string | null>(lastMonth);
   const [data, setData] = useState<Summary | null>(null);
   const [proj, setProj] = useState<Projection | null>(null);
+  const [runway, setRunway] = useState<Runway | null>(null);
   const [error, setError] = useState("");
   const reduced = useReducedMotion();
 
@@ -62,6 +74,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
     return () => void (live = false);
   }, [month]);
   useEffect(() => void api<Projection>("/projection?months=12").then(setProj, (e) => setError(errText(e))), []);
+  useEffect(() => void api<Runway>("/runway").then(setRunway, () => {}), []); // optional card: Inicio works without it
 
   async function logout() {
     await api("/logout", { method: "POST" }).catch(() => {});
@@ -71,7 +84,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
 
   const cur = data?.month ?? month;
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
-  const list = data ? kpis(data) : [];
+  const list = data ? kpis(data, runway) : [];
 
   return (
     <main class="screen">
@@ -118,7 +131,7 @@ function Carousel({ items }: { items: Kpi[] }) {
   const front = items[idx]!;
   const cards: WarpCard[] = items.map((k, i) => {
     const look = WARP_CAROUSEL_CARDS[i % WARP_CAROUSEL_CARDS.length]!;
-    const { value, unit } = compactMoney(k.cents);
+    const { value, unit } = k.big ?? compactMoney(k.cents);
     return { ...look, title: k.title, value, unit, footer: k.footer, detail: "none", labels: undefined };
   });
   return (
@@ -147,7 +160,7 @@ function KpiList({ items }: { items: Kpi[] }) {
         <li key={k.title}>
           <a href={k.to} class="kpi-link">
             <span class="sub">{k.title.replace("\n", " ")} <span aria-hidden="true">→</span></span>
-            <strong class={k.cents < 0 ? "neg" : undefined}>{formatMoney(k.cents)}</strong>
+            <strong class={k.cents < 0 ? "neg" : undefined}>{k.big ? k.big.text : formatMoney(k.cents)}</strong>
             <span class="sub">{k.footer}</span>
           </a>
         </li>

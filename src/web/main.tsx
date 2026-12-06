@@ -11,6 +11,7 @@ import { Agenda } from "./screens/Agenda";
 import { Cuentas } from "./screens/Cuentas";
 import { Gastos } from "./screens/Gastos";
 import { Proyeccion } from "./screens/Proyeccion";
+import { Cobertura } from "./screens/Cobertura";
 
 type Me = { id: number; email: string };
 
@@ -41,6 +42,8 @@ function App() {
         <Gastos />
       ) : path === "/proyeccion" ? (
         <Proyeccion />
+      ) : path === "/cobertura" ? (
+        <Cobertura />
       ) : path === "/cargar" || edit ? (
         <Cargar key={path} editId={edit ? Number(edit[1]) : null} />
       ) : path === "/agenda" ? (
@@ -123,7 +126,7 @@ const Icon = ({ d }: { d: keyof typeof icons }) => (
 
 function Nav({ path }: { path: string }) {
   const cur = (p: string) =>
-    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) || (p === "/" && (path === "/gastos" || path === "/proyeccion")) ? "page" : undefined;
+    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) || (p === "/" && (path === "/gastos" || path === "/proyeccion" || path === "/cobertura")) ? "page" : undefined;
   return (
     <nav class="nav" aria-label="Principal">
       <a href="/" aria-current={cur("/")}><Icon d="home" />Inicio</a>

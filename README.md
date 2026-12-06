@@ -74,6 +74,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
 | `GET /summary?month=YYYY-MM` | Indicadores de Inicio y resumen del mes por grupo (esencial / no esencial) |
 | `GET /projection?months=12` | Lo que queda cada mes por separado (nominal): `{months:[{month, ingresosCents, egresosCents, cardDuesCents, netCents, negative}]}` |
+| `GET /runway` | "Te alcanza hasta": Disponible de hoy, nivel esencial, mes a mes a 24 meses (`months`), primer mes en negativo (`runsOutMonth`) y meses de cobertura sin cobrar (`coverageMonths`, `coverageDate`) |
 | `GET /balances` | Saldo de cada cuenta, deuda y próximo vencimiento de cada tarjeta, Disponible total, lo que falta pagar de tarjetas y lo que queda después |
 | `GET /inflation` · `POST /inflation/refresh` | Inflación guardada, fuente, última consulta y último error; actualizar ahora |
 | `PUT /inflation` | Carga a mano un mes (`pctBp` en puntos básicos) o lo quita (`pctBp: null`) |
@@ -150,6 +151,14 @@ Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldo
 - **Semana a semana.** El mes en cuatro bloques (1–7, 8–14, 15–21 y 22 a fin de mes) con lo que entra y sale del Disponible y lo que queda al final de cada bloque, arrastrado del anterior. Los meses pasados arrancan del saldo real; los que vienen, del Disponible que va quedando en Vencimientos. Lo pendiente de una fecha que ya pasó se lista en su bloque marcado como vencido, pero se suma en el bloque de hoy, igual que en Vencimientos.
 
 **Las repeticiones "todos los meses" no generan filas por adelantado.** Se guarda lo que se creó o confirmó; cada otro mes, desde el primero guardado, es una ocurrencia *virtual* que se calcula al leer (`expandSeries` en [`src/shared/summary.ts`](src/shared/summary.ts)), con la fecha contada desde el primer mes y el monto del último confirmado. Confirmar una ocurrencia inserta su fila real; omitirla la anota en `series_skips`; borrar un solo mes desde Movimientos también lo anota, para que no vuelva a aparecer como pendiente.
+
+## Cobertura: "te alcanza hasta"
+
+Una carta del carrusel de Inicio y la pantalla `/cobertura` ([`src/shared/runway.ts`](src/shared/runway.ts)). Se cuenta por mes, no por día: todo lo de un mes pesa junto y el mes actual entero.
+
+- **Nivel esencial** = promedio de los 3 últimos meses cerrados de gastos reales en grupos esenciales, por `cash_date` y por el total pagado (las compras con tarjeta cuentan en el grupo de su concepto, el mes en que vence el resumen).
+- **Con lo que cobrás (A):** saldo₀ = Disponible de hoy (real); cada mes, saldo += ingresos previstos (filas previstas + repeticiones virtuales, ajustadas por inflación si Ajustes lo dice; sin reintegros) − nivel esencial − cuotas de tarjeta ya comprometidas de compras **no** esenciales (las de esenciales ya están en el nivel). Se informa el primer mes con saldo < 0 en 24 meses, o "más de 24 meses".
+- **Sin cobrar (B):** Disponible ÷ nivel esencial, con un decimal, y la fecha equivalente (hoy + meses × 30,44 días). Con nivel 0: "sin límite".
 
 ## Deploy
 
