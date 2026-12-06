@@ -17,7 +17,8 @@ const URLS = {
 };
 
 async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(10_000) });
+  // CoinGecko answers 403 to a request without a descriptive User-Agent (Workers sends none by default).
+  const res = await fetch(url, { headers: { accept: "application/json", "user-agent": "sharvis-finance/1.0" }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`${new URL(url).host} respondió ${res.status}`);
   return res.json();
 }
@@ -42,7 +43,7 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
   }
   const ids = [...want("coingecko")];
   if (ids.length)
-    jobs.push(getJson(URLS.coingecko(ids)).then((j) => [...parseCoinGecko(j)].map(([ticker, priceCents]) => ({ source: "coingecko", ticker, priceCents, currency: "USD" as const, fetchedAt: now }))));
+    jobs.push(getJson(URLS.coingecko(ids)).then((j) => [...parseCoinGecko(j)].filter(([id]) => ids.includes(id)).map(([ticker, priceCents]) => ({ source: "coingecko", ticker, priceCents, currency: "USD" as const, fetchedAt: now }))));
 
   const results = await Promise.allSettled(jobs);
   const rows = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
