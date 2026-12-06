@@ -1,4 +1,4 @@
-// Inicio: KPI carousel, today's patrimonio, the month summary by group and the 12-month projection (nominal).
+// Inicio: KPI carousel, today's patrimonio, the month summary by group and the 12-month projection (nominal, per month).
 import { useEffect, useState } from "preact/hooks";
 import { addMonth } from "../../shared/dates";
 import { compactMoney, formatMoney } from "../../shared/money";
@@ -37,7 +37,7 @@ function kpis(s: Summary): Kpi[] {
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras" },
     { title: `Gasto de\n${long(m)}`, cents: k.gastoCents, footer: `Mi parte · ${vsPrev}${vsCpi}` },
     { title: `Ingresos de\n${long(m)}`, cents: k.ingresosCents, footer: "Sin reintegros; el sueldo cuenta el mes que paga" },
-    { title: `Queda a fin\nde ${long(m)}`, cents: k.finDeMes.cents, footer: k.finDeMes.kind === "real" ? "Disponible real a fin de mes" : "Proyectado, con lo previsto" },
+    { title: `Te queda en\n${long(m)}`, cents: k.finDeMes.cents, footer: k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto" },
     { title: "Invertido", cents: k.invertidoCents, footer: "Brokers e inversiones" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros" },
   ];
@@ -79,7 +79,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center" }} aria-live="polite">
+          <span class="month-label" aria-live="polite">
             {cur ? `${short(cur)} ${cur.slice(0, 4)}` : ""}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -114,7 +114,8 @@ function Carousel({ items }: { items: Kpi[] }) {
       <WarpCarousel
         cards={cards}
         autoplay={false}
-        background="#f4f4f1"
+        background="#03060f"
+        font={'"Space Grotesk", ui-sans-serif, system-ui, sans-serif'}
         ariaLabel="Indicadores del mes. Deslizá o usá las flechas para ver más."
         style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: "176%", height: "100%", minHeight: 0, aspectRatio: "auto" }}
       />
@@ -144,7 +145,7 @@ function Patrimonio({ s }: { s: Summary }) {
   return (
     <section class="card">
       <h2>Tu patrimonio hoy</h2>
-      <strong style={{ fontSize: 28, fontWeight: 600, display: "block" }} class={total < 0 ? "neg" : undefined}>{formatMoney(total)}</strong>
+      <strong class={`figure ${total < 0 ? "neg" : ""}`}>{formatMoney(total)}</strong>
       <ul class="bars" style={{ marginTop: 8 }}>
         {([["Disponible", k.disponibleCents], ["Invertido", k.invertidoCents], ["Prestado", k.prestadoCents]] as const).map(([name, cents]) => (
           <li key={name}>
@@ -204,28 +205,36 @@ function MonthSummary({ s }: { s: Summary }) {
   );
 }
 
-/** 12 bars of end-of-month Disponible; months below zero in red. Plain SVG, plus the numbers as a list. */
+/** 12 bars of each month's own net (what is left that month, not carried over); months below zero in coral. */
 function ProjectionChart({ p }: { p: Projection }) {
-  const W = 360, H = 150, top = 10, bottom = 22;
-  const vals = p.months.map((m) => m.endCents);
+  const W = 360, H = 160, top = 10, bottom = 22;
+  const months = p.months ?? [];
+  const vals = months.map((m) => m.netCents);
   const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
   const y = (v: number) => top + ((hi - v) / (hi - lo || 1)) * (H - top - bottom);
-  const bw = W / p.months.length;
+  const bw = W / Math.max(1, months.length);
+  const firstNeg = months.find((m) => m.netCents < 0);
   return (
     <section class="card">
       <h2>Proyección a 12 meses</h2>
       <p class="muted" style={{ marginTop: 0 }}>
-        Disponible a fin de cada mes, en pesos de hoy sin ajustar por inflación.{" "}
-        {p.firstNegative ? <strong class="neg">En {long(p.firstNegative)} {p.firstNegative.slice(0, 4)} quedarías en negativo.</strong> : "No baja de cero en el período."}
+        Lo que te queda cada mes por separado: entra menos sale, con las tarjetas que vencen ese mes. En pesos de hoy, sin inflación.{" "}
+        {firstNeg ? <strong class="neg">En {long(firstNeg.month)} {firstNeg.month.slice(0, 4)} sale más de lo que entra.</strong> : "Ningún mes da negativo."}
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras del disponible proyectado por mes">
-        <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--line)" />
-        {p.months.map((m, i) => {
-          const v = m.endCents, y0 = y(0), y1 = y(v);
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras: lo que queda cada mes">
+        <defs>
+          <linearGradient id="barpos" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" stop-color="#8cf6ff" />
+            <stop offset="1" stop-color="#12b0e8" />
+          </linearGradient>
+        </defs>
+        <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--line-strong)" />
+        {months.map((m, i) => {
+          const v = m.netCents, y0 = y(0), y1 = y(v);
           return (
             <g key={m.month}>
-              <rect x={i * bw + bw * 0.18} width={bw * 0.64} y={Math.min(y0, y1)} height={Math.max(1, Math.abs(y1 - y0))} rx="3" fill={v < 0 ? "var(--neg)" : "var(--accent)"} opacity={v < 0 ? 1 : 0.85} />
-              <text x={i * bw + bw / 2} y={H - 6} text-anchor="middle" font-size="10" fill="var(--muted)">{short(m.month)}</text>
+              <rect x={i * bw + bw * 0.2} width={bw * 0.6} y={Math.min(y0, y1)} height={Math.max(1, Math.abs(y1 - y0))} rx="2" fill={v < 0 ? "var(--neg)" : "url(#barpos)"} />
+              <text x={i * bw + bw / 2} y={H - 6} text-anchor="middle" font-size="10" style={{ fontFamily: "var(--font-num)" }} fill="var(--muted)">{short(m.month)}</text>
             </g>
           );
         })}
@@ -233,11 +242,13 @@ function ProjectionChart({ p }: { p: Projection }) {
       <details>
         <summary class="sub">Ver los números</summary>
         <ul class="bars" style={{ marginTop: 8 }}>
-          {p.months.map((m) => (
+          {months.map((m) => (
             <li key={m.month}>
               <span class="title">{short(m.month)} {m.month.slice(0, 4)}</span>
-              <span class={`money ${m.endCents < 0 ? "neg" : ""}`}>{formatMoney(m.endCents)}</span>
-              <span class="sub" style={{ gridColumn: "1 / -1" }}>entra {formatMoney(m.inCents)} · sale {formatMoney(m.outCents)}</span>
+              <span class={`money ${m.netCents < 0 ? "neg" : ""}`}>{formatMoney(m.netCents)}</span>
+              <span class="sub num" style={{ gridColumn: "1 / -1" }}>
+                entra {formatMoney(m.ingresosCents)} · sale {formatMoney(m.egresosCents)}{m.cardDuesCents ? ` (tarjetas ${formatMoney(m.cardDuesCents)})` : ""}
+              </span>
             </li>
           ))}
         </ul>
