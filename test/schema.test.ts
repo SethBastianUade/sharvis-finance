@@ -137,3 +137,26 @@ describe("prices with 6 decimals (0009)", () => {
     expect(() => db.exec("UPDATE positions SET avg_price_e6 = -1")).toThrow(/CHECK/);
   });
 });
+
+describe("bono type (0010)", () => {
+  it("rebuilds positions keeping every row and id, accepts bono and still enforces the CHECKs", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const at = MIGRATIONS.indexOf("0010_bono.sql");
+    apply(db, MIGRATIONS.slice(0, at));
+    db.exec(`
+      INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (1, 'a@x.test', 'h', 's', 1);
+      INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Broker', 'broker', 'invertido');
+      INSERT INTO positions (id, user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6, booked_cents, created_at)
+        VALUES (7, 1, 1, 'letra', 'S29E7', 'ARS', 100000000, 107800000, 10780, '2026-12-01T00:00:00Z');
+    `);
+    expect(() => db.exec("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, 'bono', 'AE38', 'ARS', 1, 1)")).toThrow(/CHECK/);
+    apply(db, MIGRATIONS.slice(at));
+    expect(db.prepare("SELECT id, type, avg_price_e6 AS a, booked_cents AS b, created_at AS c FROM positions").all()).toEqual([{ id: 7, type: "letra", a: 107_800_000, b: 10780, c: "2026-12-01T00:00:00Z" }]);
+    db.exec("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, 'bono', 'AE38', 'ARS', 3000000000, 117740000000)");
+    expect(db.prepare("SELECT max(id) AS id FROM positions").get()).toEqual({ id: 8 }); // autoincrement continues
+    expect(() => db.exec("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, 'accion', 'X', 'ARS', 1, 1)")).toThrow(/CHECK/);
+    expect(() => db.exec("UPDATE positions SET quantity_e8 = 0")).toThrow(/CHECK/);
+    expect(() => db.exec("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 99, 'bono', 'X', 'ARS', 1, 1)")).toThrow(/FOREIGN KEY/);
+  });
+});

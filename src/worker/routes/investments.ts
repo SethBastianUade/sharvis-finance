@@ -64,7 +64,7 @@ const create = z.object({
 });
 const patch = z.object({ ...fields, priceMode: z.enum(PRICE_MODES) }).partial();
 
-/** CEDEARs and letras trade in pesos, crypto is priced in dollars; "otro" is whatever the user says. */
+/** CEDEARs, letras and bonos trade in pesos, crypto is priced in dollars; "otro" is whatever the user says. */
 const currencyOf = (type: (typeof POSITION_TYPES)[number], given?: "ARS" | "USD") => (type === "cripto" ? "USD" : type === "otro" ? (given ?? "ARS") : "ARS");
 
 async function state(d: Db, userId: number) {

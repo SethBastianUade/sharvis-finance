@@ -2,23 +2,23 @@
 // positions and the global price cache from D1 and passes them in.
 //
 // Units: quantity is an integer scaled by 1e8 (exact to the satoshi, sums and compares like any integer). Prices are
-// integers scaled by 1e6 in the position's currency, per unit, except letras, which the market quotes per 100 VN
+// integers scaled by 1e6 in the position's currency, per unit, except letras and bonos, which the market quotes per 100 VN
 // (USDT 0,9992 → 999_200; a letra at 107,825 → 107_825_000). Money results (value, cost, booked) are ARS cents.
 
-export const POSITION_TYPES = ["cedear", "letra", "cripto", "otro"] as const;
+export const POSITION_TYPES = ["cedear", "letra", "bono", "cripto", "otro"] as const;
 export type PositionType = (typeof POSITION_TYPES)[number];
 export const QTY_SCALE = 100_000_000;
 export const PRICE_SCALE = 1_000_000;
-export type PriceSource = "data912_cedears" | "data912_notes" | "coingecko";
+export type PriceSource = "data912_cedears" | "data912_notes" | "data912_bonds" | "coingecko";
 /** The dollar MEP lives in the same cache: ARS per USD × 1e6. */
 export const MEP_KEY = { source: "dolarapi", ticker: "MEP" } as const;
 
-/** Units the quoted price refers to: letras are quoted per 100 VN, everything else per unit. */
-export const priceUnits = (type: PositionType) => (type === "letra" ? 100 : 1);
+/** Units the quoted price refers to: letras and bonos are quoted per 100 VN, everything else per unit. */
+export const priceUnits = (type: PositionType) => (type === "letra" || type === "bono" ? 100 : 1);
 
 /** Where an automatic price comes from; "otro" has none (manual only). */
 export const sourceFor = (type: PositionType): PriceSource | null =>
-  type === "cedear" ? "data912_cedears" : type === "letra" ? "data912_notes" : type === "cripto" ? "coingecko" : null;
+  type === "cedear" ? "data912_cedears" : type === "letra" ? "data912_notes" : type === "bono" ? "data912_bonds" : type === "cripto" ? "coingecko" : null;
 
 /** CoinGecko ids for the common tickers; anything else is tried as an id as typed (e.g. "render-token"). */
 const COINGECKO_IDS: Record<string, string> = {
@@ -176,8 +176,8 @@ export function rebook(p: Pick<Position, "bookedCents" | "type" | "currency" | "
 const e6 = (x: unknown) => (typeof x === "number" && Number.isFinite(x) && x > 0 ? Math.round(x * PRICE_SCALE) || null : null);
 
 /**
- * data912 /live/arg_cedears and /live/arg_notes: [{ symbol, c, px_bid, px_ask, … }]. `c` is the last trade; with no
- * trade today (c = 0) the bid/ask midpoint, if both sides exist. Notes (letras) come per 100 VN.
+ * data912 /live/arg_cedears, /live/arg_notes and /live/arg_bonds: [{ symbol, c, px_bid, px_ask, … }]. `c` is the last
+ * trade; with no trade today (c = 0) the bid/ask midpoint, if both sides exist. Notes (letras) and bonds come per 100 VN.
  */
 export function parseData912(json: unknown): Map<string, number> {
   const out = new Map<string, number>();

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   arsCents, currentPrice, formatPrice, formatQuantity, investedByAccount, parseCoinGecko, parseData912, parseDolarApi, parsePrice, parseQuantity,
-  priceInput, priceKey, rebook, value, type CachedPrice, type Position,
+  priceInput, priceKey, rebook, sourceFor, value, type CachedPrice, type Position,
 } from "../src/shared/investments";
 
 const fixture = (f: string) => JSON.parse(readFileSync(`test/fixtures/${f}`, "utf8"));
@@ -77,6 +77,14 @@ describe("valuation", () => {
     expect(arsCents(1e8, 5_000, "cedear", "ARS", null)).toBe(1); // $ 0,005 rounds half up to 1 cent
   });
 
+  it("quotes bonos per 100 VN, priced from data912 arg_bonds", () => {
+    const bonds = new Map([[priceKey("data912_bonds", "AE38"), { priceE6: 110_750e6, fetchedAt: "2026-12-05T13:00:00Z" }]]);
+    // 30 VN × 110.750 / 100 = $ 33.225; cost 30 × 117.740 / 100 = $ 35.322
+    const v = value(pos({ type: "bono", ticker: "AE38", quantityE8: 30 * 1e8, avgPriceE6: 117_740e6 }), bonds, MEP);
+    expect([v.priceFrom, v.valueCents, v.costCents, v.resultCents]).toEqual(["auto", 3_322_500, 3_532_200, -209_700]);
+    expect(sourceFor("bono")).toBe("data912_bonds");
+  });
+
   it("converts USD crypto at the MEP, with fractional quantities", () => {
     const v = value(pos({ type: "cripto", ticker: "BTC", currency: "USD", quantityE8: 1_234_567, avgPriceE6: 40_000e6 }), cache, MEP);
     // 0,01234567 BTC × US$ 43.622 × 1.659,40 = $ 893.648,19…
@@ -143,6 +151,11 @@ describe("price APIs", () => {
 
   it("parses data912 letras (per 100 VN)", () => {
     expect(Object.fromEntries(parseData912(fixture("data912-notes.json")))).toEqual({ S16F7: 100.65e6, S29E7: 107.8e6 });
+  });
+
+  it("parses data912 bonos (per 100 VN): last trade, else the bid/ask midpoint", () => {
+    // T31Y7 has no trade today (c = 0): midpoint of 132,70 / 132,84; TZX28 has no bid, so no price.
+    expect(Object.fromEntries(parseData912(fixture("data912-bonds.json")))).toEqual({ AE38: 110_750e6, T30A7: 141.45e6, T31Y7: 132.77e6 });
   });
 
   it("parses CoinGecko simple/price", () => {

@@ -1,17 +1,19 @@
 // Inversiones: positions in the invertido accounts, valued in pesos (USD at the MEP), and the form to add or edit one.
 import { useEffect, useState } from "preact/hooks";
 import { todayAR } from "../../shared/dates";
-import { arsCents, formatPrice, formatQuantity, parsePrice, parseQuantity, priceInput } from "../../shared/investments";
+import { arsCents, formatPrice, formatQuantity, parsePrice, parseQuantity, priceInput, priceUnits } from "../../shared/investments";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Currency, type Investments, type InvPosition, type PositionType } from "../api";
 import { Sheet } from "../components/Sheet";
 
-const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["letra", "Letra", "Letras del Tesoro"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
+const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
 const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`);
 const when = (iso: string) =>
   new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
-const per = (p: { type: PositionType }) => (p.type === "letra" ? " c/100 VN" : "");
+/** Letras and bonos are counted in VN and quoted per 100 VN. */
+const vn = (type: PositionType) => priceUnits(type) === 100;
+const per = (p: { type: PositionType }) => (vn(p.type) ? " c/100 VN" : "");
 const signClass = (n: number | null) => (n === null || n === 0 ? "" : n > 0 ? "pos" : "neg");
 
 export function Inversiones() {
@@ -62,7 +64,7 @@ export function Inversiones() {
           </section>
 
           {inv.positions.length === 0 && (
-            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones. Agregá CEDEARs, letras, cripto u otras, en la cuenta del broker o la billetera donde están.</p>
+            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones. Agregá CEDEARs, letras, bonos, cripto u otras, en la cuenta del broker o la billetera donde están.</p>
           )}
 
           {TYPES.map(([type, , label]) => {
@@ -119,7 +121,7 @@ function PositionRow({ p, onOpen }: { p: InvPosition; onOpen: () => void }) {
             {p.priceFrom === "manual" && <span class="badge gray">manual</span>}
             {p.priceFrom === null && <span class="badge red">sin precio</span>}
           </span>
-          <span class="sub"><span class="num">{formatQuantity(p.quantityE8)}</span>{p.type === "letra" ? " VN" : ""} · {p.accountName}</span>
+          <span class="sub"><span class="num">{formatQuantity(p.quantityE8)}</span>{vn(p.type) ? " VN" : ""} · {p.accountName}</span>
           <span class="sub">
             {p.priceE6 !== null && <><span class="num">{formatPrice(p.priceE6, p.currency)}</span>{per(p)}{p.priceAsOf ? ` · ${when(p.priceAsOf)}` : ""}</>}
             {p.refBp !== null && <> · <span class={`num ${signClass(p.refBp)}`}>{pct(p.refBp)}</span> desde ref.</>}
@@ -167,7 +169,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
   const fund = disponible.length ? funding : "none";
   const q = parseQuantity(qty), avgE6 = parsePrice(avg);
   const cost = q !== null && avgE6 !== null ? arsCents(q, avgE6, type, currency, inv.mep?.priceE6 ?? null) : null;
-  const unit = type === "letra" ? " (por 100 VN)" : currency === "USD" ? " (US$)" : "";
+  const unit = vn(type) ? " (por 100 VN)" : currency === "USD" ? " (US$)" : "";
 
   async function submit(e: Event) {
     e.preventDefault();
@@ -225,10 +227,10 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
         <div class="row">
           <label class="field">
             <span>Ticker</span>
-            <input class="input" value={ticker} required maxLength={30} autocapitalize="characters" autocomplete="off" placeholder={type === "cripto" ? "BTC" : type === "letra" ? "S29E7" : "AAPL"} onInput={(e) => setTicker(e.currentTarget.value.toUpperCase())} />
+            <input class="input" value={ticker} required maxLength={30} autocapitalize="characters" autocomplete="off" placeholder={type === "cripto" ? "BTC" : type === "letra" ? "S29E7" : type === "bono" ? "AE38" : "AAPL"} onInput={(e) => setTicker(e.currentTarget.value.toUpperCase())} />
           </label>
           <label class="field">
-            <span>{type === "letra" ? "Cantidad (VN)" : "Cantidad"}</span>
+            <span>{vn(type) ? "Cantidad (VN)" : "Cantidad"}</span>
             <input class="input" inputMode="decimal" autocomplete="off" required value={qty} placeholder={type === "cripto" ? "0,0005" : "10"} onInput={(e) => setQty(e.currentTarget.value)} />
           </label>
         </div>

@@ -12,7 +12,7 @@ import { d1, migratedDb } from "./d1-shim";
 const fixture = (f: string) => readFileSync(`test/fixtures/${f}`, "utf8");
 let db: DatabaseSync;
 
-/** The four APIs, behaving like the real ones: CoinGecko refuses a request with no User-Agent. */
+/** The five endpoints, behaving like the real ones: CoinGecko refuses a request with no User-Agent. */
 function fakeApis(down: string[] = []) {
   return vi.fn(async (url: string, init?: RequestInit) => {
     const host = new URL(url).host;
@@ -21,6 +21,7 @@ function fakeApis(down: string[] = []) {
     const body = host === "dolarapi.com" ? fixture("dolarapi-bolsa.json")
       : url.endsWith("arg_cedears") ? fixture("data912-cedears.json")
       : url.endsWith("arg_notes") ? fixture("data912-notes.json")
+      : url.endsWith("arg_bonds") ? fixture("data912-bonds.json")
       : fixture("coingecko.json");
     return new Response(body, { status: 200, headers: { "content-type": "application/json" } });
   });
@@ -36,6 +37,7 @@ describe("refreshPrices", () => {
     const add = db.prepare("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, ?, ?, ?, 100000000, 1000000)");
     add.run("cedear", "AAPL", "ARS");
     add.run("letra", "S29E7", "ARS");
+    add.run("bono", "AE38", "ARS");
     add.run("cripto", "BTC", "USD");
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -45,6 +47,7 @@ describe("refreshPrices", () => {
     expect(await refreshPrices(drizzle(d1(db), { schema }))).toEqual({ ok: true });
     expect(priceRows()).toEqual([
       { source: "coingecko", ticker: "bitcoin", p: 43_622e6 },
+      { source: "data912_bonds", ticker: "AE38", p: 110_750e6 },
       { source: "data912_cedears", ticker: "AAPL", p: 30_400e6 }, // only held tickers are stored
       { source: "data912_notes", ticker: "S29E7", p: 107.8e6 },
       { source: "dolarapi", ticker: "MEP", p: 1_659.4e6 },
@@ -59,7 +62,7 @@ describe("refreshPrices", () => {
     const r = await refreshPrices(d);
     expect(r.ok).toBe(false);
     expect(r.error).toContain("data912.com respondió 503");
-    expect(priceRows()).toHaveLength(4);
+    expect(priceRows()).toHaveLength(5);
     expect(db.prepare("SELECT value FROM app_state WHERE key = 'prices_error'").get()).toEqual({ value: r.error });
   });
 });
