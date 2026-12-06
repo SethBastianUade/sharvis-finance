@@ -7,6 +7,7 @@ import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
 import { ProjectionChart } from "./Proyeccion";
 import { coverageText, runsOutText } from "./Cobertura";
+import { convProjection, RealTag, RealToggle, useRealView } from "../real";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -33,8 +34,9 @@ function useReducedMotion() {
 /** `big`: a card that shows words (a date) instead of an amount. */
 interface Kpi { title: string; cents: number; footer: string; to: string; big?: { value: string; unit: string; text: string } }
 
-function kpis(s: Summary, r: Runway | null): Kpi[] {
+function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) => number, real: boolean): Kpi[] {
   const k = s.kpis, m = s.month;
+  const tag = real ? " · en pesos de hoy" : "";
   const vsPrev = k.gastoChangeBp === null ? "sin mes anterior" : `${pct(k.gastoChangeBp)} vs ${short(addMonth(m, -1))}`;
   const vsCpi = k.cpi ? ` · IPC ${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? " (esperado)" : ""}` : "";
   const runway: Kpi[] = r
@@ -47,9 +49,9 @@ function kpis(s: Summary, r: Runway | null): Kpi[] {
     : [];
   return [
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
-    { title: `Gasto de\n${long(m)}`, cents: k.gastoCents, footer: `Mi parte · ${vsPrev}${vsCpi}`, to: `/gastos?month=${m}` },
-    { title: `Ingresos de\n${long(m)}`, cents: k.ingresosCents, footer: "Sin reintegros; el sueldo cuenta el mes que paga", to: `/movimientos?kind=ingreso&month=${m}` },
-    { title: `Te queda en\n${long(m)}`, cents: k.finDeMes.cents, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : ""), to: `/proyeccion?month=${m}` },
+    { title: `Gasto de\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Mi parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}` },
+    { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}` },
+    { title: `Te queda en\n${long(m)}`, cents: c(k.finDeMes.cents, m), footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
     ...runway,
     { title: "Invertido", cents: k.invertidoCents, footer: "Brokers e inversiones", to: "/cuentas?bucket=invertido" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
@@ -63,6 +65,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
   const [runway, setRunway] = useState<Runway | null>(null);
   const [error, setError] = useState("");
   const reduced = useReducedMotion();
+  const v = useRealView();
 
   useEffect(() => {
     let live = true; // ignore a slower response for a month the user already left
@@ -84,7 +87,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
 
   const cur = data?.month ?? month;
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
-  const list = data ? kpis(data, runway) : [];
+  const list = data ? kpis(data, runway, v.c, v.on) : [];
 
   return (
     <main class="screen">
@@ -104,6 +107,7 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
         </div>
       </div>
       {error && <p class="error" role="alert">{error}</p>}
+      <RealToggle />
 
       {data && (reduced ? <KpiList items={list} /> : <Carousel items={list} />)}
       {data && <Patrimonio s={data} />}
@@ -111,10 +115,10 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
       {proj && (
         <section class="card">
           <div class="day-head">
-            <h2>Proyección a 12 meses</h2>
+            <h2>Proyección a 12 meses <RealTag months={proj.months.map((m) => m.month)} /></h2>
             <a href="/proyeccion" class="link">Ver detalle →</a>
           </div>
-          <ProjectionChart p={proj} />
+          <ProjectionChart p={convProjection(proj, v.c)} real={v.on} />
         </section>
       )}
     </main>
@@ -198,7 +202,14 @@ function Patrimonio({ s }: { s: Summary }) {
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function MonthSummary({ s }: { s: Summary }) {
-  const t = s.summary;
+  const { c } = useRealView();
+  const m = s.month;
+  const t = {
+    ...s.summary,
+    ingresosCents: c(s.summary.ingresosCents, m), gastosMyShareCents: c(s.summary.gastosMyShareCents, m), reintegrosCents: c(s.summary.reintegrosCents, m),
+    netCents: c(s.summary.netCents, m), gastosCashCents: c(s.summary.gastosCashCents, m),
+    groups: s.summary.groups.map((g) => ({ ...g, myShareCents: c(g.myShareCents, m), cashCents: c(g.cashCents, m) })),
+  };
   const essential = t.groups.filter((g) => g.essential);
   const other = t.groups.filter((g) => !g.essential);
   const max = Math.max(1, ...t.groups.map((g) => g.myShareCents));
@@ -219,7 +230,7 @@ function MonthSummary({ s }: { s: Summary }) {
     );
   return (
     <section class="card">
-      <h2>Resumen de {long(s.month)}</h2>
+      <h2>Resumen de {long(s.month)} <RealTag month={m} /></h2>
       <div class="totals">
         <div><span class="sub">Ingresos</span><strong class="pos">{formatMoney(t.ingresosCents)}</strong></div>
         <div><span class="sub">Gastos (mi parte)</span><strong>{formatMoney(t.gastosMyShareCents)}</strong></div>

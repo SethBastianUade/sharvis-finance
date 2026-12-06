@@ -106,7 +106,14 @@ Un **Cron Trigger** (`triggers.crons` en `wrangler.jsonc`, todos los días a las
 
 Diario porque el INDEC publica a mitad de mes y el REM sale los primeros días: así cada dato entra a más tardar al día siguiente, por 2 subrequests y casi ninguna fila escrita (un valor que no cambió no se reescribe).
 
-**Ajuste por usuario** (Ajustes → Inflación: Ninguno / Solo gastos / Solo ingresos / Ambos, `GET/PUT /settings`, tabla `user_settings`). Por defecto no se ajusta nada. Si se activa, solo las ocurrencias **futuras** de series "todos los meses" del tipo elegido suben: el monto de la última fila guardada de la serie se capitaliza mes a mes, desde el mes siguiente hasta el de la ocurrencia, con la tasa de cada mes (carga manual > IPC real > REM), redondeando a centavos al final. Un mes sin dato cuenta 0% y se marca "sin dato". Cuotas, previstos puntuales y filas reales nunca cambian. Inicio, Proyección y Agenda muestran "ajustado por inflación" junto a lo que cambió.
+**Ajuste por usuario** (Ajustes → Inflación: Ninguno / Solo gastos / Solo ingresos / Ambos, `inflationAdjust` en `GET/PUT /settings`, tabla `user_settings`). Por defecto no se ajusta nada. Si se activa, solo las ocurrencias **futuras** de series "todos los meses" del tipo elegido suben: el monto de la última fila guardada de la serie se capitaliza mes a mes, desde el mes siguiente hasta el de la ocurrencia, con la tasa de cada mes (carga manual > IPC real > REM), redondeando a centavos al final. Un mes sin dato cuenta 0% y se marca "sin dato". Cuotas, previstos puntuales y filas reales nunca cambian. Inicio, Proyección y Agenda muestran "ajustado por inflación" junto a lo que cambió.
+
+**Nominal | Pesos de hoy** (selector en Inicio, Gastos, Proyección y Movimientos; por usuario, `amountsView` en `GET/PUT /settings`, columna `user_settings.amounts_view`). No cambia ningún dato, solo cómo se muestran los totales, y se convierte en el navegador con la misma tabla de `GET /inflation` (`toTodayPesos` en [`src/shared/inflation.ts`](src/shared/inflation.ts)), así todas las pantallas usan la misma regla:
+- un monto de un mes pasado se multiplica por (1 + tasa) de cada mes siguiente hasta el actual;
+- uno de un mes futuro se divide por la inflación esperada desde el actual hasta su mes;
+- la tasa de cada mes es la misma que en el ajuste: carga manual > IPC real > REM. Un mes sin dato cuenta 0% y se marca "sin dato".
+
+Los totales convertidos llevan "en pesos de hoy". A diferencia de "Ajustar por inflación", que cambia los montos nominales proyectados de los recurrentes, esto solo cambia la vista. Los porcentajes contra el mes anterior siguen en nominal.
 
 Si la API falla, quedan los datos anteriores y el error se muestra en Ajustes → Inflación. Ahí también está "Actualizar ahora" y se puede cargar un mes a mano. Un valor cargado a mano nunca lo pisa la actualización automática; si lo quitás, vuelve el publicado.
 

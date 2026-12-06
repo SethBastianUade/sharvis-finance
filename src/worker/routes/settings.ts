@@ -1,4 +1,4 @@
-// Per-user preferences. Today only how the projection treats inflation.
+// Per-user preferences: how the projection treats inflation, and whether screens show amounts in today's pesos.
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -7,12 +7,14 @@ import { userSettings as t } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
 import { parseBody } from "../http";
 
-const put = z.object({ inflationAdjust: z.enum(ADJUST_MODES) });
+const put = z
+  .object({ inflationAdjust: z.enum(ADJUST_MODES).optional(), amountsView: z.enum(["nominal", "real"]).optional() })
+  .refine((b) => b.inflationAdjust || b.amountsView, "Nada que guardar");
 
 export const settings = new Hono<AppEnv>()
   .get("/", async (c) => {
-    const row = await db(c).select({ inflationAdjust: t.inflationAdjust }).from(t).where(eq(t.userId, uid(c))).get();
-    return c.json(row ?? { inflationAdjust: "none" });
+    const row = await db(c).select({ inflationAdjust: t.inflationAdjust, amountsView: t.amountsView }).from(t).where(eq(t.userId, uid(c))).get();
+    return c.json(row ?? { inflationAdjust: "none", amountsView: "nominal" });
   })
   .put("/", async (c) => {
     const body = await parseBody(c, put);

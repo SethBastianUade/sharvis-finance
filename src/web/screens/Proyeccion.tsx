@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Projection, type Runway } from "../api";
 import { coverageText, runsOutText } from "./Cobertura";
+import { convProjection, RealTag, RealToggle, useRealView } from "../real";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -15,7 +16,7 @@ const ADJUSTED = { gastos: "Los gastos recurrentes", ingresos: "Los ingresos rec
 export const InflTag = ({ missing }: { missing?: boolean }) => <span class="badge infl">{missing ? "ajustado · sin dato" : "ajustado por inflación"}</span>;
 
 /** 12 bars of each month's own net; months below zero in coral. Tapping a bar picks that month when onPick is given. */
-export function ProjectionChart({ p, picked, onPick }: { p: Projection; picked?: string | null; onPick?: (month: string) => void }) {
+export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; picked?: string | null; onPick?: (month: string) => void; real?: boolean }) {
   const W = 360, H = 160, top = 10, bottom = 22;
   const months = p.months ?? [];
   const vals = months.map((m) => m.netCents);
@@ -27,7 +28,8 @@ export function ProjectionChart({ p, picked, onPick }: { p: Projection; picked?:
     <>
       <p class="muted" style={{ marginTop: 0 }}>
         Lo que te queda cada mes por separado: entra menos sale, con las tarjetas que vencen ese mes.{" "}
-        {p.inflationAdjust && p.inflationAdjust !== "none" ? `${ADJUSTED[p.inflationAdjust]} ajustados por inflación.` : "En pesos de hoy, sin inflación."}{" "}
+        {p.inflationAdjust && p.inflationAdjust !== "none" ? `${ADJUSTED[p.inflationAdjust]} ajustados por inflación.` : "Sin ajustar los recurrentes por inflación."}{" "}
+        {real ? "En pesos de hoy." : "En pesos nominales."}{" "}
         {firstNeg ? <strong class="neg">En {long(firstNeg.month)} {firstNeg.month.slice(0, 4)} sale más de lo que entra.</strong> : "Ningún mes da negativo."}
       </p>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras: lo que queda cada mes">
@@ -55,7 +57,9 @@ export function ProjectionChart({ p, picked, onPick }: { p: Projection; picked?:
 }
 
 export function Proyeccion() {
-  const [p, setP] = useState<Projection | null>(null);
+  const v = useRealView();
+  const [raw, setP] = useState<Projection | null>(null);
+  const p = raw && convProjection(raw, v.c);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(new URLSearchParams(location.search).get("month"));
   const [r, setR] = useState<Runway | null>(null);
@@ -70,11 +74,13 @@ export function Proyeccion() {
           <h1>Proyección</h1>
         </div>
       </div>
+      <RealToggle />
       {error && <p class="error" role="alert">{error}</p>}
       {p && (
         <>
           <section style={{ marginTop: 18 }}>
-            <ProjectionChart p={p} picked={open} onPick={(m) => setOpen((o) => (o === m ? null : m))} />
+            <RealTag months={p.months.map((m) => m.month)} />
+            <ProjectionChart p={p} real={v.on} picked={open} onPick={(m) => setOpen((o) => (o === m ? null : m))} />
             {r && (
               <p class="muted" style={{ margin: "8px 0 0" }}>
                 Con lo que cobrás y tus gastos esenciales te alcanza hasta <strong>{runsOutText(r)}</strong>; sin cobrar, {coverageText(r)}.{" "}

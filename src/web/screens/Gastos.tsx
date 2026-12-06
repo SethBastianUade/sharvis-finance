@@ -4,6 +4,7 @@ import { addMonth } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type GroupTotal, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
+import { RealTag, RealToggle, useRealView } from "../real";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -17,6 +18,7 @@ export function Gastos() {
   const [s, setS] = useState<Summary | null>(null);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<number | null>(null);
+  const v = useRealView();
 
   useEffect(() => {
     let live = true;
@@ -30,7 +32,13 @@ export function Gastos() {
 
   const cur = s?.month ?? month;
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
-  const k = s?.kpis, t = s?.summary;
+  const k = s?.kpis;
+  // Converted totals ("pesos de hoy"); percentages stay nominal vs nominal, which is what they compare.
+  const t = s && {
+    ...s.summary,
+    gastosMyShareCents: v.c(s.summary.gastosMyShareCents, s.month), gastosCashCents: v.c(s.summary.gastosCashCents, s.month),
+    groups: s.summary.groups.map((g) => ({ ...g, myShareCents: v.c(g.myShareCents, s.month), cashCents: v.c(g.cashCents, s.month) })),
+  };
 
   return (
     <main class="screen">
@@ -50,12 +58,13 @@ export function Gastos() {
         </div>
       </div>
       {error && <p class="error" role="alert">{error}</p>}
+      <RealToggle />
 
       {s && k && t && (
         <>
           <section style={{ marginTop: 18 }}>
-            <span class="eyebrow">Mi parte en {long(s.month)}</span>
-            <strong class="figure">{formatMoney(k.gastoCents)}</strong>
+            <span class="eyebrow">Mi parte en {long(s.month)} <RealTag month={s.month} /></span>
+            <strong class="figure">{formatMoney(v.c(k.gastoCents, s.month))}</strong>
             <div class="totals">
               <div>
                 <span class="sub">Vs. {long(addMonth(s.month, -1))}</span>

@@ -64,6 +64,20 @@ export function inflateAmount(baseCents: number, baseMonth: string, targetMonth:
   return { cents: Math.round(baseCents * factor), factor, missing };
 }
 
+/**
+ * "Pesos de hoy": a nominal amount of `month` in pesos of `current`. A past amount is carried up with the CPI of each
+ * month after it through `current` (same rates as inflateAmount: typed > real > REM); a future one is divided by the
+ * expected inflation from `current` to its month. A month without data counts 0% and sets `missing`.
+ */
+export function toTodayPesos(cents: number, month: string, current: string, rows: InflationRow[]): { cents: number; missing: boolean } {
+  if (month <= current) {
+    const r = inflateAmount(cents, month, current, rows);
+    return { cents: r.cents, missing: r.missing };
+  }
+  const { factor, missing } = inflateAmount(1, current, month, rows);
+  return { cents: Math.round(cents / factor), missing };
+}
+
 export interface Adjustable {
   kind: string;
   status: string;

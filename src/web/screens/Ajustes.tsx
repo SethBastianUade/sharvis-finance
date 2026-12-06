@@ -1,5 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { navigate } from "../router";
+import { REAL_HELP } from "../real";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
@@ -418,6 +419,7 @@ function AdjustPicker() {
         ))}
       </div>
       <p class="muted" style={{ margin: 0 }}>Ajusta los recurrentes futuros por la inflación (IPC real o REM). Cuotas y previstos puntuales no cambian.</p>
+      <p class="muted" style={{ margin: 0 }}>{REAL_HELP}</p>
       {error && <p class="error" role="alert">{error}</p>}
     </div>
   );

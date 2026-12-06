@@ -3,6 +3,7 @@ import { addMonths } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Movement } from "../api";
 import { navigate } from "../router";
+import { RealTag, RealToggle, useRealView } from "../real";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Ajustes"]] as const;
@@ -30,6 +31,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
+  const v = useRealView();
   const set = (patch: Partial<typeof f>) => setF((s) => (accountId ? { ...s, ...patch } : (state = { ...s, ...patch })));
   const account = accountId ? accounts.find((a) => String(a.id) === accountId) : undefined;
 
@@ -111,9 +113,10 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         </label>}
       </div>
 
+      <RealToggle />
       <div class="totals">
-        <div><span class="muted">Ingresos</span><strong class="pos">{formatMoney(income)}</strong></div>
-        <div><span class="muted">Gastos (mi parte)</span><strong class="neg">{formatMoney(spent)}</strong></div>
+        <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>
+        <div><span class="muted">Gastos (mi parte) <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(spent, f.month))}</strong></div>
       </div>
 
       {error && <p class="error" role="alert">{error}</p>}

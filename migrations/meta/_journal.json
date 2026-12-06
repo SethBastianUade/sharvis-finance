@@ -50,6 +50,13 @@
       "when": 1796519378885,
       "tag": "0006_user_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796522318395,
+      "tag": "0007_amounts_view",
+      "breakpoints": true
     }
   ]
 }

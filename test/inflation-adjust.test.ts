@@ -2,7 +2,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { addMonth, todayAR } from "../src/shared/dates";
-import { adjustRows, inflateAmount, type Adjustable, type InflationRow } from "../src/shared/inflation";
+import { adjustRows, inflateAmount, toTodayPesos, type Adjustable, type InflationRow } from "../src/shared/inflation";
 import { sha256Hex } from "../src/worker/auth/password";
 import { app } from "../src/worker/index";
 import { d1, migratedDb } from "./d1-shim";
@@ -101,7 +101,7 @@ describe("/settings and /projection", () => {
 
     const month = (p: any, k: number) => p.months.find((x: any) => x.month === addMonth(now, k));
     const nominal = (await call(1, "GET", "/projection?months=6")).body;
-    expect((await call(1, "GET", "/settings")).body).toEqual({ inflationAdjust: "none" });
+    expect((await call(1, "GET", "/settings")).body).toEqual({ inflationAdjust: "none", amountsView: "nominal" });
 
     expect((await call(1, "PUT", "/settings", { inflationAdjust: "gastos" })).status).toBe(200);
     const gastos = (await call(1, "GET", "/projection?months=6")).body;
@@ -118,7 +118,40 @@ describe("/settings and /projection", () => {
     expect(month(ingresos, 3).egresosCents).toBe(month(nominal, 3).egresosCents);
 
     // The other user still has the default, and a bad value is refused.
-    expect((await call(2, "GET", "/settings")).body).toEqual({ inflationAdjust: "none" });
+    expect((await call(2, "GET", "/settings")).body).toEqual({ inflationAdjust: "none", amountsView: "nominal" });
     expect((await call(1, "PUT", "/settings", { inflationAdjust: "todo" })).status).toBe(400);
+
+    // "Pesos de hoy" is saved on its own, without touching the inflation mode.
+    expect((await call(1, "PUT", "/settings", { amountsView: "real" })).status).toBe(200);
+    expect((await call(1, "GET", "/settings")).body).toEqual({ inflationAdjust: "ingresos", amountsView: "real" });
+    expect((await call(2, "GET", "/settings")).body).toEqual({ inflationAdjust: "none", amountsView: "nominal" });
+    expect((await call(1, "PUT", "/settings", { amountsView: "otro" })).status).toBe(400);
+    expect((await call(1, "PUT", "/settings", {})).status).toBe(400);
+  });
+});
+
+describe("toTodayPesos", () => {
+  const rows: InflationRow[] = [
+    { month: "2026-10", kind: "real", pctBp: 200 },
+    { month: "2026-11", kind: "real", pctBp: 250 },
+    { month: "2026-12", kind: "rem", pctBp: 210 },
+    { month: "2027-01", kind: "rem", pctBp: 200 },
+  ];
+
+  it("carries a past amount up by CPI and a future one down by expected inflation, round trip", () => {
+    // 100.000 of Oct 2026 in Dec 2026 pesos: × 1,025 (Nov) × 1,021 (Dec, REM) = 104.652,5
+    expect(toTodayPesos(10_000_000, "2026-10", "2026-12", rows)).toEqual({ cents: 10_465_250, missing: false });
+    expect(toTodayPesos(10_000_000, "2026-12", "2026-12", rows)).toEqual({ cents: 10_000_000, missing: false });
+    // Round trip: what today's 100.000 becomes in Jan 2027, back in today's pesos, is 100.000 again.
+    const future = inflateAmount(10_000_000, "2026-12", "2027-01", rows).cents;
+    expect(toTodayPesos(future, "2027-01", "2026-12", rows)).toEqual({ cents: 10_000_000, missing: false });
+    // And the other way: Oct's amount in today's pesos, priced back to October.
+    const today = toTodayPesos(1_234_567, "2026-10", "2026-12", rows).cents;
+    expect(Math.round(today / inflateAmount(1, "2026-10", "2026-12", rows).factor)).toBe(1_234_567);
+  });
+
+  it("counts a month without data as 0% and flags it", () => {
+    expect(toTodayPesos(10_000, "2027-02", "2026-12", rows)).toEqual({ cents: Math.round(10_000 / 1.02), missing: true });
+    expect(toTodayPesos(10_000, "2026-08", "2026-10", rows)).toEqual({ cents: 10_200, missing: true });
   });
 });

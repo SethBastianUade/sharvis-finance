@@ -243,6 +243,11 @@ export const userSettings = sqliteTable(
       .references(() => users.id, { onDelete: "cascade" }),
     // Which future recurring amounts the projection inflates (see adjustRows in src/shared/inflation.ts).
     inflationAdjust: text("inflation_adjust", { enum: ["none", "gastos", "ingresos", "ambos"] }).notNull().default("none"),
+    // How screens show amounts: as stored, or converted to today's pesos (see toTodayPesos in src/shared/inflation.ts).
+    amountsView: text("amounts_view", { enum: ["nominal", "real"] }).notNull().default("nominal"),
   },
-  (t) => [check("user_settings_inflation_adjust", sql`${t.inflationAdjust} IN ('none', 'gastos', 'ingresos', 'ambos')`)],
+  (t) => [
+    check("user_settings_inflation_adjust", sql`${t.inflationAdjust} IN ('none', 'gastos', 'ingresos', 'ambos')`),
+    check("user_settings_amounts_view", sql`${t.amountsView} IN ('nominal', 'real')`),
+  ],
 );
