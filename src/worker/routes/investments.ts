@@ -4,7 +4,7 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isIsoDate, todayAR } from "../../shared/dates";
-import { arsCents, investedByAccount, MEP_KEY, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
+import { arsCents, coingeckoId, investedByAccount, sourceFor, MEP_KEY, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
 import { balances, type Balances, type FlowRow } from "../../shared/summary";
 import { accounts, appState, movements, POSITION_TYPES, PRICE_MODES, positions as t, prices } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
@@ -99,6 +99,14 @@ async function movementBalances(d: Db, userId: number) {
   return balances(agg as FlowRow[], []).byAccount;
 }
 
+/** A ticker nobody held at the last refresh has no cached price yet: fetch now, so a new position never shows "sin precio". */
+async function priceIfMissing(d: Db, p: { type: Position["type"]; ticker: string; priceMode: string }) {
+  const src = sourceFor(p.type);
+  if (p.priceMode !== "auto" || !src) return;
+  const ticker = src === "coingecko" ? coingeckoId(p.ticker) : p.ticker;
+  if (!(await d.select().from(prices).where(and(eq(prices.source, src), eq(prices.ticker, ticker))).get())) await refreshPrices(d);
+}
+
 async function ownPosition(d: Db, userId: number, id: number) {
   const row = await d.select().from(t).where(and(eq(t.id, id), eq(t.userId, userId))).get();
   if (!row) throw fail(404, "Inversión inexistente");
@@ -123,6 +131,7 @@ export const investments = new Hono<AppEnv>()
     };
     if (b.funding.mode === "none") {
       const [row] = await d.insert(t).values(position).returning({ id: t.id });
+      await priceIfMissing(d, position);
       return c.json({ id: row!.id, transferId: null }, 201);
     }
     const from = found.find((a) => a.id === (b.funding as { fromAccountId: number }).fromAccountId);
@@ -140,6 +149,7 @@ export const investments = new Hono<AppEnv>()
       }).returning({ id: movements.id }),
       d.insert(t).values({ ...position, bookedCents: amount }).returning({ id: t.id }),
     ]);
+    await priceIfMissing(d, position);
     return c.json({ id: pos[0]!.id, transferId: mov[0]!.id, amountCents: amount }, 201);
   })
   .patch("/:id", async (c) => {
@@ -154,6 +164,7 @@ export const investments = new Hono<AppEnv>()
     if ((b.priceMode ?? old.priceMode) === "manual" && !(b.manualPriceCents !== undefined ? b.manualPriceCents : old.manualPriceCents))
       throw fail(400, "Con precio manual, cargá el precio actual");
     await d.update(t).set(set).where(and(eq(t.id, old.id), eq(t.userId, userId)));
+    await priceIfMissing(d, { type: old.type, ticker: b.ticker ?? old.ticker, priceMode: b.priceMode ?? old.priceMode });
     return c.json({ id: old.id });
   })
   .delete("/:id", async (c) => {
