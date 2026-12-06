@@ -84,7 +84,8 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
       </span>
       <span class="money">
         <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
-          {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? r.amountCents : v)}
+          {/* A paid statement no longer affects the balance (effect 0): show its total, not the first purchase. */}
+          {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? (statement ? line.totalCents ?? r.amountCents : r.amountCents) : v)}
         </span>
         <Badges line={line} />
       </span>
@@ -325,7 +326,7 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
         ))}
       </ul>
       <div class="totals" style={{ borderTop: 0 }}>
-        <div><span class="sub">Total del resumen</span><strong>{formatMoney(Math.abs(line.effectCents))}</strong></div>
+        <div><span class="sub">Total del resumen</span><strong>{formatMoney(line.totalCents ?? Math.abs(line.effectCents))}</strong></div>
         <div>
           <span class="sub">{paid ? "Pagado" : "Pendiente"}</span>
           <strong class={paid ? "pos" : "debt"}>{paid ? "✓" : formatMoney(outstanding)}</strong>

@@ -113,6 +113,7 @@ export interface Line {
   overdue: boolean;
   /** Card statements: what is still unpaid, and whether it is fully paid. */
   outstandingCents?: number;
+  totalCents?: number;
   paid?: boolean;
 }
 export interface Due {
