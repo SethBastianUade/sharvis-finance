@@ -55,14 +55,12 @@ export function Inversiones() {
                 <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD")}</span> al MEP <span class="num">{formatMoney(inv.mep.priceCents)}</span></>
               ) : "Sin cotización del dólar MEP todavía"}
             </p>
-            <p class="muted" style={{ margin: "2px 0 0" }}>
-              {inv.checkedAt ? `Precios actualizados: ${when(inv.checkedAt)}` : "Los precios todavía no se actualizaron"}
-            </p>
-            {inv.error && <p class="error">No se pudo actualizar todo ({inv.error}). Quedan los últimos precios, con su fecha.</p>}
-            <div style={{ display: "flex", gap: 10, marginTop: 14 }}>
-              <button class="btn" style={{ flex: 1 }} onClick={() => setOpen("new")}>Agregar inversión</button>
-              <button class="btn secondary" onClick={refresh} disabled={busy}>{busy ? "Actualizando…" : "Actualizar precios"}</button>
+            <div class="day-head" style={{ alignItems: "center" }}>
+              <span class="muted">{inv.checkedAt ? `Precios: ${when(inv.checkedAt)}` : "Precios sin actualizar"}</span>
+              <button class="link" style={{ paddingRight: 0 }} onClick={refresh} disabled={busy}>{busy ? "Actualizando…" : "Actualizar precios"}</button>
             </div>
+            {inv.error && <p class="error">No se pudo actualizar todo ({inv.error}). Quedan los últimos precios, con su fecha.</p>}
+            <button class="btn block" style={{ marginTop: 10 }} onClick={() => setOpen("new")}>Agregar inversión</button>
           </section>
 
           {inv.positions.length === 0 && (
@@ -132,7 +130,7 @@ function PositionRow({ p, onOpen }: { p: InvPosition; onOpen: () => void }) {
         <span style={{ textAlign: "right" }}>
           <span class="money" style={{ display: "block", fontSize: "var(--fs-stat)" }}>{p.valueCents === null ? "—" : formatMoney(p.valueCents)}</span>
           {p.resultCents !== null && (
-            <span class={`sub num ${signClass(p.resultCents)}`}>{formatMoney(p.resultCents)} · {pct(p.resultBp)}</span>
+            <span class="sub num"><span class={signClass(p.resultCents)}>{formatMoney(p.resultCents)} · {pct(p.resultBp)}</span></span>
           )}
         </span>
       </button>
@@ -177,12 +175,12 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
     e.preventDefault();
     if (!ticker.trim()) return setError("Escribí el ticker");
     if (q === null) return setError("Revisá la cantidad");
-    if (avgCents === null) return setError("Revisá el precio promedio");
+    if (avgCents === null) return setError("Revisá el precio promedio (hasta 2 decimales)");
     const manualCents = manual.trim() ? parseMoney(manual) : null;
-    if (manual.trim() && !manualCents) return setError("Revisá el precio actual");
+    if (manual.trim() && !manualCents) return setError("Revisá el precio actual (hasta 2 decimales)");
     if (mode === "manual" && !manualCents) return setError("Con precio manual, cargá el precio actual");
     const refCents = ref.trim() ? parseMoney(ref) : null;
-    if (ref.trim() && !refCents) return setError("Revisá el precio de referencia");
+    if (ref.trim() && !refCents) return setError("Revisá el precio de referencia (hasta 2 decimales)");
     setBusy(true);
     setError("");
     try {
@@ -287,7 +285,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
             <input class="input" inputMode="decimal" autocomplete="off" placeholder="opcional" value={ref} onInput={(e) => setRef(e.currentTarget.value)} />
           </label>
           <label class="field">
-            <span>Desde</span>
+            <span>Del día</span>
             <input class="input" type="date" value={refDate} onInput={(e) => setRefDate(e.currentTarget.value)} />
           </label>
         </div>
@@ -304,7 +302,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
               <>
                 <div class="row">
                   <label class="field">
-                    <span>Desde</span>
+                    <span>Sale de</span>
                     <select class="input" value={fromAcct} onChange={(e) => setFrom(e.currentTarget.value)}>
                       {disponible.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select>
