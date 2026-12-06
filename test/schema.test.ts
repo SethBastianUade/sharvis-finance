@@ -116,3 +116,24 @@ describe("schema constraints", () => {
     expect(insert(`${base}, concept_id, series_index`, "'ingreso', '2026-12-05', '2026-12-05', 1, 1000, 1, 2")).toThrow(/CHECK/);
   });
 });
+
+describe("prices with 6 decimals (0009)", () => {
+  it("scales existing prices by 10^4, keeps booked cents and the CHECKs on the renamed columns", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const at = MIGRATIONS.indexOf("0009_price_e6.sql");
+    apply(db, MIGRATIONS.slice(0, at));
+    db.exec(`
+      INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (1, 'a@x.test', 'h', 's', 1);
+      INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Broker', 'broker', 'invertido');
+      INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_cents, ref_price_cents, price_mode, manual_price_cents, booked_cents)
+        VALUES (1, 1, 'letra', 'S29E7', 'ARS', 100000000, 10780, NULL, 'manual', 10790, 10780);
+      INSERT INTO prices VALUES ('dolarapi', 'MEP', 165940, 'ARS', '2026-12-05T13:00:00Z');
+    `);
+    apply(db, MIGRATIONS.slice(at));
+    expect(db.prepare("SELECT avg_price_e6 AS a, ref_price_e6 AS r, manual_price_e6 AS m, booked_cents AS b FROM positions").get()).toEqual({ a: 107_800_000, r: null, m: 107_900_000, b: 10780 });
+    expect(db.prepare("SELECT price_e6 AS p FROM prices").get()).toEqual({ p: 1_659_400_000 });
+    expect(() => db.exec("UPDATE positions SET manual_price_e6 = NULL")).toThrow(/CHECK/); // manual needs a price
+    expect(() => db.exec("UPDATE positions SET avg_price_e6 = -1")).toThrow(/CHECK/);
+  });
+});

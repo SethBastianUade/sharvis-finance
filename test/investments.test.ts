@@ -1,16 +1,16 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  arsCents, currentPrice, formatQuantity, investedByAccount, parseCoinGecko, parseData912, parseDolarApi, parseQuantity,
-  priceKey, rebook, value, type CachedPrice, type Position,
+  arsCents, currentPrice, formatPrice, formatQuantity, investedByAccount, parseCoinGecko, parseData912, parseDolarApi, parsePrice, parseQuantity,
+  priceInput, priceKey, rebook, value, type CachedPrice, type Position,
 } from "../src/shared/investments";
 
 const fixture = (f: string) => JSON.parse(readFileSync(`test/fixtures/${f}`, "utf8"));
 const pos = (o: Partial<Position>): Position => ({
-  id: 1, accountId: 2, type: "cedear", ticker: "AAPL", currency: "ARS", quantityE8: 10 * 1e8, avgPriceCents: 2_500_000,
-  refPriceCents: null, refDate: null, priceMode: "auto", manualPriceCents: null, bookedCents: null, ...o,
+  id: 1, accountId: 2, type: "cedear", ticker: "AAPL", currency: "ARS", quantityE8: 10 * 1e8, avgPriceE6: 25_000e6,
+  refPriceE6: null, refDate: null, priceMode: "auto", manualPriceE6: null, bookedCents: null, ...o,
 });
-const MEP = 165_940; // $ 1.659,40 per USD
+const MEP = 1_659.4e6; // $ 1.659,40 per USD
 
 describe("quantities", () => {
   it("parses es-AR quantities exactly, fractional crypto included", () => {
@@ -26,41 +26,79 @@ describe("quantities", () => {
   });
 });
 
+describe("prices", () => {
+  it("parses es-AR prices with up to 6 decimals, exactly", () => {
+    expect(parsePrice("0,9992")).toBe(999_200);
+    expect(parsePrice("107,825")).toBe(107_825_000);
+    expect(parsePrice("25.000")).toBe(25_000e6); // thousands
+    expect(parsePrice("25.000,5")).toBe(25_000.5e6);
+    expect(parsePrice("1.5")).toBe(1_500_000);
+    expect(parsePrice("0,000001")).toBe(1);
+    expect(parsePrice("0")).toBe(0); // a free position is valid; callers reject 0 where it is not
+    expect([parsePrice("0,0000001"), parsePrice("abc"), parsePrice("")]).toEqual([null, null, null]);
+  });
+
+  it("shows as many decimals as the price has, at least 2, and round-trips through the form", () => {
+    expect(formatPrice(999_200, "USD")).toBe("US$ 0,9992");
+    expect(formatPrice(107_825_000)).toBe("$ 107,825");
+    expect(formatPrice(25_000e6)).toBe("$ 25.000,00");
+    expect([priceInput(107_825_000), priceInput(999_200), priceInput(25_000e6), priceInput(null)]).toEqual(["107,825", "0,9992", "25000", ""]);
+    expect(parsePrice(priceInput(123_456_789)!)).toBe(123_456_789);
+  });
+});
+
 describe("valuation", () => {
   const cache = new Map<string, CachedPrice>([
-    [priceKey("data912_cedears", "AAPL"), { priceCents: 3_040_000, fetchedAt: "2026-12-05T13:00:00Z" }],
-    [priceKey("data912_notes", "S29E7"), { priceCents: 10_780, fetchedAt: "2026-12-05T13:00:00Z" }],
-    [priceKey("coingecko", "bitcoin"), { priceCents: 4_362_200, fetchedAt: "2026-12-05T13:00:00Z" }],
+    [priceKey("data912_cedears", "AAPL"), { priceE6: 30_400e6, fetchedAt: "2026-12-05T13:00:00Z" }],
+    [priceKey("data912_notes", "S29E7"), { priceE6: 107.8e6, fetchedAt: "2026-12-05T13:00:00Z" }],
+    [priceKey("data912_notes", "S30A7"), { priceE6: 107_825_000, fetchedAt: "2026-12-05T13:00:00Z" }],
+    [priceKey("coingecko", "bitcoin"), { priceE6: 43_622e6, fetchedAt: "2026-12-05T13:00:00Z" }],
+    [priceKey("coingecko", "tether"), { priceE6: 999_200, fetchedAt: "2026-12-05T13:00:00Z" }],
   ]);
 
   it("values a CEDEAR and its return against the average and the reference price", () => {
-    const v = value(pos({ refPriceCents: 2_000_000, refDate: "2026-01-02" }), cache, MEP);
-    expect([v.priceCents, v.priceFrom, v.valueCents, v.costCents, v.resultCents]).toEqual([3_040_000, "auto", 30_400_000, 25_000_000, 5_400_000]);
+    const v = value(pos({ refPriceE6: 20_000e6, refDate: "2026-01-02" }), cache, MEP);
+    expect([v.priceE6, v.priceFrom, v.valueCents, v.costCents, v.resultCents]).toEqual([30_400e6, "auto", 30_400_000, 25_000_000, 5_400_000]);
     expect(v.resultBp).toBe(2160); // +21,6%
     expect(v.refBp).toBe(5200); // +52%
   });
 
   it("quotes letras per 100 VN", () => {
-    const v = value(pos({ type: "letra", ticker: "S29E7", quantityE8: 1_000_000 * 1e8, avgPriceCents: 10_000 }), cache, MEP);
+    const v = value(pos({ type: "letra", ticker: "S29E7", quantityE8: 1_000_000 * 1e8, avgPriceE6: 100e6 }), cache, MEP);
     expect(v.valueCents).toBe(107_800_000); // 1.000.000 VN × 107,80 / 100 = $ 1.078.000
     expect(v.resultCents).toBe(7_800_000);
   });
 
+  it("values a letra quoted with 3 decimals exactly, rounding half up once", () => {
+    // 1.000 VN × 107,825 / 100 = $ 1.078,25; 333 VN = $ 359,05725 → $ 359,06
+    expect(value(pos({ type: "letra", ticker: "S30A7", quantityE8: 1_000 * 1e8, avgPriceE6: 100e6 }), cache, MEP).valueCents).toBe(107_825);
+    expect(value(pos({ type: "letra", ticker: "S30A7", quantityE8: 333 * 1e8, avgPriceE6: 100e6 }), cache, MEP).valueCents).toBe(35_906);
+    expect(arsCents(1e8, 5, "letra", "ARS", null)).toBe(0); // $ 0,00000005 rounds to 0
+    expect(arsCents(1e8, 5_000, "cedear", "ARS", null)).toBe(1); // $ 0,005 rounds half up to 1 cent
+  });
+
   it("converts USD crypto at the MEP, with fractional quantities", () => {
-    const v = value(pos({ type: "cripto", ticker: "BTC", currency: "USD", quantityE8: 1_234_567, avgPriceCents: 4_000_000 }), cache, MEP);
+    const v = value(pos({ type: "cripto", ticker: "BTC", currency: "USD", quantityE8: 1_234_567, avgPriceE6: 40_000e6 }), cache, MEP);
     // 0,01234567 BTC × US$ 43.622 × 1.659,40 = $ 893.648,19…
     expect(v.valueCents).toBe(Math.round((0.01234567 * 43_622 * 1659.4) * 100));
     expect(v.resultBp).toBe(905);
     expect(value(pos({ type: "cripto", ticker: "BTC", currency: "USD" }), cache, null).valueCents).toBeNull(); // no MEP, no ARS value
-    expect(arsCents(100 * 1e8, 100, "cripto", "USD", MEP)).toBe(16_594_000); // 100 USDT at US$ 1 = $ 165.940
+    expect(arsCents(100 * 1e8, 1e6, "cripto", "USD", MEP)).toBe(16_594_000); // 100 USDT at US$ 1 = $ 165.940
+  });
+
+  it("keeps USDT at 0,9992 instead of rounding it to 1", () => {
+    const v = value(pos({ type: "cripto", ticker: "USDT", currency: "USD", quantityE8: 1_000 * 1e8, avgPriceE6: 1e6 }), cache, MEP);
+    expect(v.priceE6).toBe(999_200);
+    expect(v.valueCents).toBe(165_807_248); // 1.000 × 0,9992 × 1.659,40 = $ 1.658.072,48
+    expect(v.resultBp).toBe(-8); // −0,08%
   });
 
   it("uses the manual price in manual mode, and falls back to it when there is no automatic one", () => {
-    const manual = currentPrice(pos({ priceMode: "manual", manualPriceCents: 1 }), cache);
-    expect(manual).toEqual({ priceCents: 1, from: "manual", asOf: null });
-    expect(currentPrice(pos({ ticker: "NOPE", manualPriceCents: 7 }), cache).priceCents).toBe(7);
-    expect(currentPrice(pos({ ticker: "NOPE" }), cache).priceCents).toBeNull();
-    expect(currentPrice(pos({ type: "otro", ticker: "AAPL", manualPriceCents: 9 }), cache).priceCents).toBe(9); // "otro" has no source
+    const manual = currentPrice(pos({ priceMode: "manual", manualPriceE6: 1 }), cache);
+    expect(manual).toEqual({ priceE6: 1, from: "manual", asOf: null });
+    expect(currentPrice(pos({ ticker: "NOPE", manualPriceE6: 7 }), cache).priceE6).toBe(7);
+    expect(currentPrice(pos({ ticker: "NOPE" }), cache).priceE6).toBeNull();
+    expect(currentPrice(pos({ type: "otro", ticker: "AAPL", manualPriceE6: 9 }), cache).priceE6).toBe(9); // "otro" has no source
   });
 });
 
@@ -68,7 +106,7 @@ describe("Invertido total", () => {
   it("does not double count a buy paid from an account", () => {
     // Transfer of $ 250.000 to the broker (movement balance 250.000 + 50.000 left over from before), position
     // bought with that money (booked 250.000) now worth 304.000.
-    const p = value(pos({ bookedCents: 25_000_000 }), new Map([[priceKey("data912_cedears", "AAPL"), { priceCents: 3_040_000, fetchedAt: "x" }]]), MEP);
+    const p = value(pos({ bookedCents: 25_000_000 }), new Map([[priceKey("data912_cedears", "AAPL"), { priceE6: 30_400e6, fetchedAt: "x" }]]), MEP);
     const r = investedByAccount({ 2: 30_000_000 }, [2], [p]);
     expect(r.cash[2]).toBe(5_000_000);
     expect(r.total[2]).toBe(5_000_000 + 30_400_000);
@@ -87,32 +125,32 @@ describe("Invertido total", () => {
 
   it("moves the change in cost between cash and the position when quantity or price is edited", () => {
     const p = pos({ bookedCents: 25_000_000 });
-    expect(rebook(p, { quantityE8: 12 * 1e8, avgPriceCents: 2_500_000 }, MEP)).toBe(30_000_000); // bought 2 more with broker cash
-    expect(rebook(p, { quantityE8: 4 * 1e8, avgPriceCents: 2_500_000 }, MEP)).toBe(10_000_000); // sold 6: their cost back to cash
-    expect(rebook({ ...p, bookedCents: null }, { quantityE8: 1, avgPriceCents: 1 }, MEP)).toBeNull();
+    expect(rebook(p, { quantityE8: 12 * 1e8, avgPriceE6: 25_000e6 }, MEP)).toBe(30_000_000); // bought 2 more with broker cash
+    expect(rebook(p, { quantityE8: 4 * 1e8, avgPriceE6: 25_000e6 }, MEP)).toBe(10_000_000); // sold 6: their cost back to cash
+    expect(rebook({ ...p, bookedCents: null }, { quantityE8: 1, avgPriceE6: 1 }, MEP)).toBeNull();
   });
 });
 
 describe("price APIs", () => {
   it("parses data912 CEDEARs: last trade, else the bid/ask midpoint", () => {
     const m = parseData912(fixture("data912-cedears.json"));
-    expect(m.get("AAPL")).toBe(3_040_000);
-    expect(m.get("SPY")).toBe(2_134_000);
+    expect(m.get("AAPL")).toBe(30_400e6);
+    expect(m.get("SPY")).toBe(21_340e6);
     expect(m.has("BMYC")).toBe(false); // no trade and no bid
-    expect(m.get("XYZ")).toBe(1_100);
+    expect(m.get("XYZ")).toBe(11e6);
     expect(() => parseData912({ error: "x" })).toThrow();
   });
 
   it("parses data912 letras (per 100 VN)", () => {
-    expect(Object.fromEntries(parseData912(fixture("data912-notes.json")))).toEqual({ S16F7: 10_065, S29E7: 10_780 });
+    expect(Object.fromEntries(parseData912(fixture("data912-notes.json")))).toEqual({ S16F7: 100.65e6, S29E7: 107.8e6 });
   });
 
   it("parses CoinGecko simple/price", () => {
-    expect(Object.fromEntries(parseCoinGecko(fixture("coingecko.json")))).toEqual({ bitcoin: 4_362_200, tether: 100 });
+    expect(Object.fromEntries(parseCoinGecko(fixture("coingecko.json")))).toEqual({ bitcoin: 43_622e6, tether: 999_170 }); // USDT keeps its 0,99917
   });
 
   it("parses dolarapi MEP (venta)", () => {
-    expect(parseDolarApi(fixture("dolarapi-bolsa.json"))).toEqual({ cents: 165_940, asOf: "2026-12-04T21:00:00.000Z" });
+    expect(parseDolarApi(fixture("dolarapi-bolsa.json"))).toEqual({ e6: 1_659.4e6, asOf: "2026-12-04T21:00:00.000Z" });
     expect(() => parseDolarApi({})).toThrow();
   });
 });

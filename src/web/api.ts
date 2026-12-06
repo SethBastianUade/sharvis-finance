@@ -194,9 +194,9 @@ export const errText = (e: unknown) => (e instanceof ApiError ? e.error : "No se
 export type PositionType = "cedear" | "letra" | "cripto" | "otro";
 export interface InvPosition {
   id: number; accountId: number; accountName: string; type: PositionType; ticker: string; currency: Currency;
-  quantityE8: number; avgPriceCents: number; refPriceCents: number | null; refDate: string | null;
-  priceMode: "auto" | "manual"; manualPriceCents: number | null; bookedCents: number | null;
-  priceCents: number | null; priceFrom: "auto" | "manual" | null; priceAsOf: string | null;
+  quantityE8: number; avgPriceE6: number; refPriceE6: number | null; refDate: string | null;
+  priceMode: "auto" | "manual"; manualPriceE6: number | null; bookedCents: number | null;
+  priceE6: number | null; priceFrom: "auto" | "manual" | null; priceAsOf: string | null;
   valueCents: number | null; costCents: number | null; resultCents: number | null; resultBp: number | null; refBp: number | null;
 }
 export interface Investments {
@@ -204,7 +204,7 @@ export interface Investments {
   accounts: { id: number; name: string; currency: Currency; active: boolean; cashCents: number; totalCents: number }[];
   totalCents: number;
   totalUsdCents: number | null;
-  mep: { priceCents: number; fetchedAt: string } | null;
+  mep: { priceE6: number; fetchedAt: string } | null;
   checkedAt: string | null;
   error: string | null;
   sources: string;

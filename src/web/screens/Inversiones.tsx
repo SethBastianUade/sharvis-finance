@@ -1,8 +1,8 @@
 // Inversiones: positions in the invertido accounts, valued in pesos (USD at the MEP), and the form to add or edit one.
 import { useEffect, useState } from "preact/hooks";
 import { todayAR } from "../../shared/dates";
-import { arsCents, formatQuantity, parseQuantity } from "../../shared/investments";
-import { formatMoney, parseMoney } from "../../shared/money";
+import { arsCents, formatPrice, formatQuantity, parsePrice, parseQuantity, priceInput } from "../../shared/investments";
+import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Currency, type Investments, type InvPosition, type PositionType } from "../api";
 import { Sheet } from "../components/Sheet";
 
@@ -11,8 +11,6 @@ const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp <
 const when = (iso: string) =>
   new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
 const shortDate = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("es-AR", { day: "numeric", month: "short", year: "numeric" });
-/** Cents → what the user would type ("1234,5"). */
-const toInput = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2).replace(".", ",").replace(/,00$/, ""));
 const per = (p: { type: PositionType }) => (p.type === "letra" ? " c/100 VN" : "");
 const signClass = (n: number | null) => (n === null || n === 0 ? "" : n > 0 ? "pos" : "neg");
 
@@ -52,7 +50,7 @@ export function Inversiones() {
             <strong class="figure">{formatMoney(inv.totalCents)}</strong>
             <p class="muted" style={{ margin: "6px 0 0" }}>
               {inv.totalUsdCents !== null && inv.mep ? (
-                <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD")}</span> al MEP <span class="num">{formatMoney(inv.mep.priceCents)}</span></>
+                <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD")}</span> al MEP <span class="num">{formatPrice(inv.mep.priceE6)}</span></>
               ) : "Sin cotización del dólar MEP todavía"}
             </p>
             <div class="day-head" style={{ alignItems: "center" }}>
@@ -123,7 +121,7 @@ function PositionRow({ p, onOpen }: { p: InvPosition; onOpen: () => void }) {
           </span>
           <span class="sub"><span class="num">{formatQuantity(p.quantityE8)}</span>{p.type === "letra" ? " VN" : ""} · {p.accountName}</span>
           <span class="sub">
-            {p.priceCents !== null && <><span class="num">{formatMoney(p.priceCents, p.currency)}</span>{per(p)}{p.priceAsOf ? ` · ${when(p.priceAsOf)}` : ""}</>}
+            {p.priceE6 !== null && <><span class="num">{formatPrice(p.priceE6, p.currency)}</span>{per(p)}{p.priceAsOf ? ` · ${when(p.priceAsOf)}` : ""}</>}
             {p.refBp !== null && <> · <span class={`num ${signClass(p.refBp)}`}>{pct(p.refBp)}</span> desde ref.</>}
           </span>
         </span>
@@ -151,10 +149,10 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
   const [accountId, setAccountId] = useState(value ? String(value.accountId) : "");
   const [newName, setNewName] = useState("");
   const [qty, setQty] = useState(value ? formatQuantity(value.quantityE8).replace(/\./g, "") : "");
-  const [avg, setAvg] = useState(toInput(value?.avgPriceCents ?? null));
+  const [avg, setAvg] = useState(priceInput(value?.avgPriceE6 ?? null));
   const [mode, setMode] = useState<"auto" | "manual">(value?.priceMode ?? "auto");
-  const [manual, setManual] = useState(toInput(value?.manualPriceCents ?? null));
-  const [ref, setRef] = useState(toInput(value?.refPriceCents ?? null));
+  const [manual, setManual] = useState(priceInput(value?.manualPriceE6 ?? null));
+  const [ref, setRef] = useState(priceInput(value?.refPriceE6 ?? null));
   const [refDate, setRefDate] = useState(value?.refDate ?? todayAR());
   const [funding, setFunding] = useState<"account" | "none">("account");
   const [from, setFrom] = useState("");
@@ -167,24 +165,24 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
   const acct = accountId || (invertido[0] ? String(invertido[0].id) : "new");
   const fromAcct = from || String(disponible[0]?.id ?? "");
   const fund = disponible.length ? funding : "none";
-  const q = parseQuantity(qty), avgCents = parseMoney(avg);
-  const cost = q !== null && avgCents !== null ? arsCents(q, avgCents, type, currency, inv.mep?.priceCents ?? null) : null;
+  const q = parseQuantity(qty), avgE6 = parsePrice(avg);
+  const cost = q !== null && avgE6 !== null ? arsCents(q, avgE6, type, currency, inv.mep?.priceE6 ?? null) : null;
   const unit = type === "letra" ? " (por 100 VN)" : currency === "USD" ? " (US$)" : "";
 
   async function submit(e: Event) {
     e.preventDefault();
     if (!ticker.trim()) return setError("Escribí el ticker");
     if (q === null) return setError("Revisá la cantidad");
-    if (avgCents === null) return setError("Revisá el precio promedio (hasta 2 decimales)");
-    const manualCents = manual.trim() ? parseMoney(manual) : null;
-    if (manual.trim() && !manualCents) return setError("Revisá el precio actual (hasta 2 decimales)");
-    if (mode === "manual" && !manualCents) return setError("Con precio manual, cargá el precio actual");
-    const refCents = ref.trim() ? parseMoney(ref) : null;
-    if (ref.trim() && !refCents) return setError("Revisá el precio de referencia (hasta 2 decimales)");
+    if (avgE6 === null) return setError("Revisá el precio promedio (hasta 6 decimales)");
+    const manualE6 = manual.trim() ? parsePrice(manual) : null;
+    if (manual.trim() && !manualE6) return setError("Revisá el precio actual (hasta 6 decimales)");
+    if (mode === "manual" && !manualE6) return setError("Con precio manual, cargá el precio actual");
+    const refE6 = ref.trim() ? parsePrice(ref) : null;
+    if (ref.trim() && !refE6) return setError("Revisá el precio de referencia (hasta 6 decimales)");
     setBusy(true);
     setError("");
     try {
-      const common = { ticker: ticker.trim(), quantityE8: q, avgPriceCents: avgCents, priceMode: mode, manualPriceCents: manualCents, refPriceCents: refCents, refDate: refCents ? refDate : null };
+      const common = { ticker: ticker.trim(), quantityE8: q, avgPriceE6: avgE6, priceMode: mode, manualPriceE6: manualE6, refPriceE6: refE6, refDate: refE6 ? refDate : null };
       if (value) await api(`/investments/${value.id}`, { method: "PATCH", body: common });
       else {
         let id = Number(acct);
@@ -269,8 +267,8 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
           <button type="button" aria-pressed={mode === "manual"} onClick={() => setMode("manual")}>Manual</button>
         </div>
         {mode === "auto" && type === "otro" && <p class="muted" style={{ margin: "8px 0 0" }}>"Otro" no tiene precio automático: se usa el manual.</p>}
-        {mode === "auto" && value?.priceFrom === "auto" && value.priceCents !== null && (
-          <p class="muted" style={{ margin: "8px 0 0" }}>Hoy: <span class="num">{formatMoney(value.priceCents, value.currency)}</span>{per(value)}{value.priceAsOf ? ` (${when(value.priceAsOf)})` : ""}</p>
+        {mode === "auto" && value?.priceFrom === "auto" && value.priceE6 !== null && (
+          <p class="muted" style={{ margin: "8px 0 0" }}>Hoy: <span class="num">{formatPrice(value.priceE6, value.currency)}</span>{per(value)}{value.priceAsOf ? ` (${when(value.priceAsOf)})` : ""}</p>
         )}
         {(mode === "manual" || type === "otro" || value?.priceFrom === null) && (
           <label class="field">
@@ -289,7 +287,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
             <input class="input" type="date" value={refDate} onInput={(e) => setRefDate(e.currentTarget.value)} />
           </label>
         </div>
-        {value?.refDate && value.refPriceCents !== null && <p class="muted" style={{ margin: "6px 0 0" }}>Rinde {pct(value.refBp)} desde el {shortDate(value.refDate)}.</p>}
+        {value?.refDate && value.refPriceE6 !== null && <p class="muted" style={{ margin: "6px 0 0" }}>Rinde {pct(value.refBp)} desde el {shortDate(value.refDate)}.</p>}
 
         {!value && (
           <>

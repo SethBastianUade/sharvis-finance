@@ -83,7 +83,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o el pago de un resumen de tarjeta (`{type:"statement", accountId, dueDate, fromAccountId?, amountCents?, date?}`: sale de `fromAccountId`, por defecto la cuenta que paga la tarjeta; sin monto paga lo que falta) |
 | `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
 | `GET /investments` | Inversiones: posiciones valuadas (precio, valor en pesos, resultado contra el promedio en $ y %, contra la referencia en %), efectivo y total de cada cuenta de Invertido, total en pesos y en USD al MEP, MEP, última actualización y último error |
-| `POST /investments` | Agrega una posición (`type` cedear/letra/cripto/otro, `ticker`, `quantityE8`, `avgPriceCents`, `priceMode`, `manualPriceCents?`, `refPriceCents?`, `refDate?`) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia) o `{mode:"none"}` ("ya la tenía") |
+| `POST /investments` | Agrega una posición (`type` cedear/letra/cripto/otro, `ticker`, `quantityE8`, `avgPriceE6`, `priceMode`, `manualPriceE6?`, `refPriceE6?`, `refDate?`; precios × 10⁶) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia) o `{mode:"none"}` ("ya la tenía") |
 | `PATCH`, `DELETE /investments/:id` | Edita cantidad, precio promedio, modo de precio, precio manual o referencia; o borra la posición |
 | `POST /investments/refresh` | Actualiza la caché de precios ahora (como mucho una vez cada 30 s) y devuelve lo mismo que `GET /investments` |
 
@@ -175,11 +175,11 @@ Una carta del carrusel de Inicio y la pantalla `/cobertura` ([`src/shared/runway
 
 Pantalla `/inversiones` (desde la carta Invertido de Inicio y desde Cuentas → Invertido): total en pesos y en USD al MEP, posiciones agrupadas por tipo y el efectivo que quedó en cada cuenta. Lógica pura en [`src/shared/investments.ts`](src/shared/investments.ts).
 
-**Modelo** (migración `0008`, solo `CREATE TABLE`):
-- `positions` (por usuario): cuenta de Invertido donde está (broker o billetera), `type` (cedear, letra, cripto, otro), `ticker`, `currency` (CEDEAR y letra en pesos, cripto en USD, "otro" a elección), `quantity_e8`, `avg_price_cents`, `ref_price_cents` + `ref_date` (precio de referencia), `price_mode` (auto / manual), `manual_price_cents`, `booked_cents`.
-- `prices` (global, como `inflation`): último precio de cada `(source, ticker)` con `fetched_at`. El MEP es la fila `(dolarapi, MEP)`, en centavos de peso por dólar.
+**Modelo** (migración `0008`, solo `CREATE TABLE`; `0009` pasa los precios a 6 decimales):
+- `positions` (por usuario): cuenta de Invertido donde está (broker o billetera), `type` (cedear, letra, cripto, otro), `ticker`, `currency` (CEDEAR y letra en pesos, cripto en USD, "otro" a elección), `quantity_e8`, `avg_price_e6`, `ref_price_e6` + `ref_date` (precio de referencia), `price_mode` (auto / manual), `manual_price_e6`, `booked_cents`.
+- `prices` (global, como `inflation`): último precio de cada `(source, ticker)` (`price_e6`) con `fetched_at`. El MEP es la fila `(dolarapi, MEP)`, en pesos por dólar × 10⁶.
 - **Cantidad entera escalada por 10⁸** (`quantity_e8`): exacta hasta el satoshi, se suma y compara como cualquier entero, igual que los centavos; un decimal en texto obligaría a parsear en cada cuenta. Cantidad × precio se multiplica con BigInt (una letra de millones de VN pasa 2⁵³).
-- **Precios en centavos** de la moneda de la posición, por unidad; las letras, por 100 VN, como cotizan. Se aceptan hasta 2 decimales.
+- **Precios enteros escalados por 10⁶** (`*_e6`) en la moneda de la posición, por unidad; las letras, por 100 VN, como cotizan. Hasta 6 decimales exactos: USDT 0,9992 → 999.200, una letra a 107,825 → 107.825.000; la caché guarda el precio de la API con esa precisión. Cantidad × precio (× MEP) se calcula con BigInt y se redondea a centavos una sola vez, mitad para arriba; valores, costos y `booked_cents` siguen en centavos. Los precios unitarios se muestran con los decimales que tengan (mínimo 2); los totales, con 2. `0009` renombró las columnas (`RENAME COLUMN` conserva NOT NULL y los CHECK, sin reconstruir) y multiplicó lo que había por 10⁴.
 
 **Precio actual:** en manual, siempre el que cargó el usuario; la actualización automática nunca lo toca. En automático, el de la caché; si el ticker no tiene precio automático, el manual (si hay) o "sin precio". Una posición nueva en automático cuyo ticker no está en la caché la actualiza en el momento.
 

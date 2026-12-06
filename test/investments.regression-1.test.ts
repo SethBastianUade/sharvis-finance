@@ -24,17 +24,17 @@ it("prices a new automatic position right away, and leaves manual ones alone", a
     return (await res.json()) as any;
   };
 
-  await call("POST", "/investments", { accountId: 1, type: "cripto", ticker: "BTC", quantityE8: 1e8, avgPriceCents: 100, priceMode: "manual", manualPriceCents: 500, funding: { mode: "none" } });
+  await call("POST", "/investments", { accountId: 1, type: "cripto", ticker: "BTC", quantityE8: 1e8, avgPriceE6: 1e6, priceMode: "manual", manualPriceE6: 5e6, funding: { mode: "none" } });
   expect(fetchMock).not.toHaveBeenCalled(); // manual: nothing to fetch
 
-  const { id } = await call("POST", "/investments", { accountId: 1, type: "cedear", ticker: "AAPL", quantityE8: 1e8, avgPriceCents: 100, funding: { mode: "none" } });
+  const { id } = await call("POST", "/investments", { accountId: 1, type: "cedear", ticker: "AAPL", quantityE8: 1e8, avgPriceE6: 1e6, funding: { mode: "none" } });
   let p = (await call("GET", "/investments")).positions;
-  expect(p.find((x: any) => x.id === id)).toEqual(expect.objectContaining({ priceCents: 3_040_000, priceFrom: "auto" }));
-  expect(p.find((x: any) => x.ticker === "BTC").priceCents).toBe(500);
+  expect(p.find((x: any) => x.id === id)).toEqual(expect.objectContaining({ priceE6: 30_400e6, priceFrom: "auto" }));
+  expect(p.find((x: any) => x.ticker === "BTC").priceE6).toBe(5e6);
 
   // Switching the manual one to automatic prices it too.
   const btc = p.find((x: any) => x.ticker === "BTC").id;
   await call("PATCH", `/investments/${btc}`, { priceMode: "auto" });
   p = (await call("GET", "/investments")).positions;
-  expect(p.find((x: any) => x.id === btc)).toEqual(expect.objectContaining({ priceCents: 4_362_200, priceFrom: "auto" }));
+  expect(p.find((x: any) => x.id === btc)).toEqual(expect.objectContaining({ priceE6: 43_622e6, priceFrom: "auto" }));
 });

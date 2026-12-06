@@ -34,16 +34,16 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
   const held = await d.selectDistinct({ type: positions.type, ticker: positions.ticker }).from(positions).where(eq(positions.priceMode, "auto"));
   const want = (src: string) => new Set(held.filter((h) => sourceFor(h.type) === src).map((h) => (src === "coingecko" ? coingeckoId(h.ticker) : h.ticker)));
   const jobs: Promise<Row[]>[] = [
-    getJson(URLS.dolarapi).then((j) => [{ ...MEP_KEY, priceCents: parseDolarApi(j).cents, currency: "ARS" as const, fetchedAt: now }]),
+    getJson(URLS.dolarapi).then((j) => [{ ...MEP_KEY, priceE6: parseDolarApi(j).e6, currency: "ARS" as const, fetchedAt: now }]),
   ];
   for (const src of ["data912_cedears", "data912_notes"] as const) {
     const tickers = want(src);
     if (tickers.size)
-      jobs.push(getJson(URLS[src]).then((j) => [...parseData912(j)].filter(([t]) => tickers.has(t)).map(([ticker, priceCents]) => ({ source: src, ticker, priceCents, currency: "ARS" as const, fetchedAt: now }))));
+      jobs.push(getJson(URLS[src]).then((j) => [...parseData912(j)].filter(([t]) => tickers.has(t)).map(([ticker, priceE6]) => ({ source: src, ticker, priceE6, currency: "ARS" as const, fetchedAt: now }))));
   }
   const ids = [...want("coingecko")];
   if (ids.length)
-    jobs.push(getJson(URLS.coingecko(ids)).then((j) => [...parseCoinGecko(j)].filter(([id]) => ids.includes(id)).map(([ticker, priceCents]) => ({ source: "coingecko", ticker, priceCents, currency: "USD" as const, fetchedAt: now }))));
+    jobs.push(getJson(URLS.coingecko(ids)).then((j) => [...parseCoinGecko(j)].filter(([id]) => ids.includes(id)).map(([ticker, priceE6]) => ({ source: "coingecko", ticker, priceE6, currency: "USD" as const, fetchedAt: now }))));
 
   const results = await Promise.allSettled(jobs);
   const rows = results.flatMap((r) => (r.status === "fulfilled" ? r.value : []));
@@ -54,7 +54,7 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
       await d
         .insert(prices)
         .values(rows.slice(i, i + 15))
-        .onConflictDoUpdate({ target: [prices.source, prices.ticker], set: { priceCents: sql`excluded.price_cents`, fetchedAt: sql`excluded.fetched_at` } });
+        .onConflictDoUpdate({ target: [prices.source, prices.ticker], set: { priceE6: sql`excluded.price_e6`, fetchedAt: sql`excluded.fetched_at` } });
   } catch (e) {
     errors.push(e instanceof Error ? e.message : String(e));
   }

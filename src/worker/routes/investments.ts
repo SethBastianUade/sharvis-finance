@@ -4,7 +4,7 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isIsoDate, todayAR } from "../../shared/dates";
-import { arsCents, coingeckoId, investedByAccount, sourceFor, MEP_KEY, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
+import { arsCents, coingeckoId, investedByAccount, sourceFor, MEP_KEY, PRICE_SCALE, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
 import { balances, type Balances, type FlowRow } from "../../shared/summary";
 import { accounts, appState, movements, POSITION_TYPES, PRICE_MODES, positions as t, prices } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
@@ -20,11 +20,11 @@ export async function portfolio(d: Db, userId: number) {
     d.select().from(prices),
     d.select().from(appState).where(inArray(appState.key, ["prices_checked_at", "prices_error"])),
   ]);
-  const cache = new Map<string, CachedPrice>(cached.map((p) => [priceKey(p.source, p.ticker), { priceCents: p.priceCents, fetchedAt: p.fetchedAt }]));
+  const cache = new Map<string, CachedPrice>(cached.map((p) => [priceKey(p.source, p.ticker), { priceE6: p.priceE6, fetchedAt: p.fetchedAt }]));
   const mep = cache.get(priceKey(MEP_KEY.source, MEP_KEY.ticker)) ?? null;
   const get = (k: string) => kv.find((r) => r.key === k)?.value || null;
   return {
-    valued: rows.map((p) => value(p as Position, cache, mep?.priceCents ?? null)),
+    valued: rows.map((p) => value(p as Position, cache, mep?.priceE6 ?? null)),
     mep,
     checkedAt: get("prices_checked_at"),
     error: get("prices_error"),
@@ -41,16 +41,16 @@ export async function withInvested(d: Db, userId: number, accs: { id: number; bu
   return { byAccount: { ...bal.byAccount, ...r.total }, byBucket: { ...bal.byBucket, invertido: r.sum } };
 }
 
-const cents = z.number().int().positive();
+const price = z.number().int().positive().max(Number.MAX_SAFE_INTEGER); // × 1e6
 const ticker = z.string().trim().min(1).max(30).regex(/^[A-Za-z0-9.\-]+$/, "Ticker: letras, números, punto o guion").transform((s) => s.toUpperCase());
 const fields = {
   ticker,
   quantityE8: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-  avgPriceCents: z.number().int().min(0),
-  refPriceCents: cents.nullable().optional(),
+  avgPriceE6: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+  refPriceE6: price.nullable().optional(),
   refDate: z.string().refine(isIsoDate, "Fecha inválida").nullable().optional(),
   priceMode: z.enum(PRICE_MODES).default("auto"),
-  manualPriceCents: cents.nullable().optional(),
+  manualPriceE6: price.nullable().optional(),
 };
 const create = z.object({
   accountId: z.number().int().positive(),
@@ -75,12 +75,12 @@ async function state(d: Db, userId: number) {
   const ids = accs.map((a) => a.id);
   const r = investedByAccount(await movementBalances(d, userId), ids, p.valued);
   const names = new Map(accs.map((a) => [a.id, a.name]));
-  const mepCents = p.mep?.priceCents ?? null;
+  const mepE6 = p.mep?.priceE6 ?? null;
   return {
     positions: p.valued.map((v) => ({ ...v, accountName: names.get(v.accountId) ?? "" })).sort((a, b) => a.type.localeCompare(b.type) || a.ticker.localeCompare(b.ticker)),
     accounts: accs.filter((a) => a.active || p.valued.some((v) => v.accountId === a.id)).map((a) => ({ ...a, cashCents: r.cash[a.id] ?? 0, totalCents: r.total[a.id] ?? 0 })),
     totalCents: r.sum,
-    totalUsdCents: mepCents ? Math.round((r.sum * 100) / mepCents) : null,
+    totalUsdCents: mepE6 ? Math.round((r.sum * PRICE_SCALE) / mepE6) : null,
     mep: p.mep,
     checkedAt: p.checkedAt,
     error: p.error,
@@ -123,11 +123,11 @@ export const investments = new Hono<AppEnv>()
     const acct = found.find((a) => a.id === b.accountId);
     if (!acct || !acct.active || acct.bucket !== "invertido") throw fail(400, "Elegí una cuenta de Invertido activa");
     const currency = currencyOf(b.type, b.currency);
-    if (b.priceMode === "manual" && !b.manualPriceCents) throw fail(400, "Con precio manual, cargá el precio actual");
+    if (b.priceMode === "manual" && !b.manualPriceE6) throw fail(400, "Con precio manual, cargá el precio actual");
     const position = {
-      userId, accountId: acct.id, type: b.type, ticker: b.ticker, currency, quantityE8: b.quantityE8, avgPriceCents: b.avgPriceCents,
-      refPriceCents: b.refPriceCents ?? null, refDate: b.refPriceCents ? (b.refDate ?? todayAR()) : null,
-      priceMode: b.priceMode, manualPriceCents: b.manualPriceCents ?? null, bookedCents: null as number | null,
+      userId, accountId: acct.id, type: b.type, ticker: b.ticker, currency, quantityE8: b.quantityE8, avgPriceE6: b.avgPriceE6,
+      refPriceE6: b.refPriceE6 ?? null, refDate: b.refPriceE6 ? (b.refDate ?? todayAR()) : null,
+      priceMode: b.priceMode, manualPriceE6: b.manualPriceE6 ?? null, bookedCents: null as number | null,
     };
     if (b.funding.mode === "none") {
       const [row] = await d.insert(t).values(position).returning({ id: t.id });
@@ -137,8 +137,8 @@ export const investments = new Hono<AppEnv>()
     const from = found.find((a) => a.id === (b.funding as { fromAccountId: number }).fromAccountId);
     if (!from || !from.active || from.bucket !== "disponible") throw fail(400, "La plata tiene que salir de una cuenta de Disponible activa");
     if (from.currency !== "ARS" || acct.currency !== "ARS") throw fail(400, "Para registrar la transferencia, las dos cuentas tienen que ser en pesos");
-    const mep = (await portfolio(d, userId)).mep?.priceCents ?? null;
-    const amount = arsCents(b.quantityE8, b.avgPriceCents, b.type, currency, mep);
+    const mep = (await portfolio(d, userId)).mep?.priceE6 ?? null;
+    const amount = arsCents(b.quantityE8, b.avgPriceE6, b.type, currency, mep);
     if (amount === null) throw fail(400, "Todavía no hay cotización del dólar MEP: tocá Actualizar precios o elegí Ya la tenía");
     if (amount <= 0) throw fail(400, "Cantidad por precio tiene que dar más de cero para registrar la transferencia");
     // One batch: the transfer and the position land together or not at all.
@@ -156,12 +156,12 @@ export const investments = new Hono<AppEnv>()
     const b = await parseBody(c, patch);
     const d = db(c), userId = uid(c);
     const old = await ownPosition(d, userId, idParam(c));
-    const next = { quantityE8: b.quantityE8 ?? old.quantityE8, avgPriceCents: b.avgPriceCents ?? old.avgPriceCents };
+    const next = { quantityE8: b.quantityE8 ?? old.quantityE8, avgPriceE6: b.avgPriceE6 ?? old.avgPriceE6 };
     const set: Partial<typeof t.$inferInsert> = { ...b };
-    if (b.quantityE8 !== undefined || b.avgPriceCents !== undefined) set.bookedCents = rebook(old, next, (await portfolio(d, userId)).mep?.priceCents ?? null);
-    if (b.refPriceCents && !b.refDate && !old.refDate) set.refDate = todayAR();
-    if (b.refPriceCents === null) set.refDate = null;
-    if ((b.priceMode ?? old.priceMode) === "manual" && !(b.manualPriceCents !== undefined ? b.manualPriceCents : old.manualPriceCents))
+    if (b.quantityE8 !== undefined || b.avgPriceE6 !== undefined) set.bookedCents = rebook(old, next, (await portfolio(d, userId)).mep?.priceE6 ?? null);
+    if (b.refPriceE6 && !b.refDate && !old.refDate) set.refDate = todayAR();
+    if (b.refPriceE6 === null) set.refDate = null;
+    if ((b.priceMode ?? old.priceMode) === "manual" && !(b.manualPriceE6 !== undefined ? b.manualPriceE6 : old.manualPriceE6))
       throw fail(400, "Con precio manual, cargá el precio actual");
     await d.update(t).set(set).where(and(eq(t.id, old.id), eq(t.userId, userId)));
     await priceIfMissing(d, { type: old.type, ticker: b.ticker ?? old.ticker, priceMode: b.priceMode ?? old.priceMode });

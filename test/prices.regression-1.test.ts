@@ -26,14 +26,14 @@ function fakeApis(down: string[] = []) {
   });
 }
 
-const priceRows = () => db.prepare("SELECT source, ticker, price_cents AS p FROM prices ORDER BY source, ticker").all();
+const priceRows = () => db.prepare("SELECT source, ticker, price_e6 AS p FROM prices ORDER BY source, ticker").all();
 
 describe("refreshPrices", () => {
   beforeEach(() => {
     db = migratedDb();
     db.prepare("INSERT INTO users (id, email, password_hash, salt, iterations) VALUES (1, 'a@x.test', 'h', 's', 1)").run();
     db.prepare("INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Broker', 'broker', 'invertido')").run();
-    const add = db.prepare("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_cents) VALUES (1, 1, ?, ?, ?, 100000000, 100)");
+    const add = db.prepare("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, ?, ?, ?, 100000000, 1000000)");
     add.run("cedear", "AAPL", "ARS");
     add.run("letra", "S29E7", "ARS");
     add.run("cripto", "BTC", "USD");
@@ -44,10 +44,10 @@ describe("refreshPrices", () => {
     vi.stubGlobal("fetch", fakeApis());
     expect(await refreshPrices(drizzle(d1(db), { schema }))).toEqual({ ok: true });
     expect(priceRows()).toEqual([
-      { source: "coingecko", ticker: "bitcoin", p: 4_362_200 },
-      { source: "data912_cedears", ticker: "AAPL", p: 3_040_000 }, // only held tickers are stored
-      { source: "data912_notes", ticker: "S29E7", p: 10_780 },
-      { source: "dolarapi", ticker: "MEP", p: 165_940 },
+      { source: "coingecko", ticker: "bitcoin", p: 43_622e6 },
+      { source: "data912_cedears", ticker: "AAPL", p: 30_400e6 }, // only held tickers are stored
+      { source: "data912_notes", ticker: "S29E7", p: 107.8e6 },
+      { source: "dolarapi", ticker: "MEP", p: 1_659.4e6 },
     ]);
   });
 
