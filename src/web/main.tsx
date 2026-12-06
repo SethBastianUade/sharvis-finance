@@ -8,6 +8,7 @@ import { Cargar } from "./screens/Cargar";
 import { Ajustes } from "./screens/Ajustes";
 import { Inicio } from "./screens/Inicio";
 import { Agenda } from "./screens/Agenda";
+import { Cuentas } from "./screens/Cuentas";
 
 type Me = { id: number; email: string };
 
@@ -24,10 +25,15 @@ function App() {
   if (me === null) return <Login onDone={setMe} />;
 
   const edit = path.match(/^\/cargar\/(\d+)$/);
+  const acct = path.match(/^\/cuentas\/(\d+)$/);
   return (
     <div onClick={onLinkClick}>
       {path === "/movimientos" ? (
         <Movimientos />
+      ) : acct ? (
+        <Movimientos key={path} accountId={acct[1]!} />
+      ) : path === "/cuentas" ? (
+        <Cuentas />
       ) : path === "/cargar" || edit ? (
         <Cargar key={path} editId={edit ? Number(edit[1]) : null} />
       ) : path === "/agenda" ? (
@@ -60,9 +66,10 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
     }
   }
   return (
-    <main class="screen" style={{ paddingTop: "18vh" }}>
-      <h1>Sharvis Finance</h1>
-      <p class="muted">Ingresá para ver tus finanzas.</p>
+    <main class="screen login">
+      <p class="brand" aria-hidden="true">sharvis<span>/</span>finance</p>
+      <h1>Tu plata,<br />a la vista.</h1>
+      <p class="muted">Ingresá con tu email y contraseña.</p>
       <form onSubmit={submit}>
         <label class="field">
           <span>Email</span>
@@ -81,7 +88,13 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
 
 const icons = {
   home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
-  list: <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />,
+  wallet: (
+    <>
+      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H19v4" />
+      <path d="M3 7.5V18a2 2 0 0 0 2 2h15V9H5.5A2.5 2.5 0 0 1 3 7.5Z" />
+      <path d="M16.5 14.5h.01" />
+    </>
+  ),
   calendar: (
     <>
       <rect x="3" y="5" width="18" height="16" rx="2" />
@@ -96,17 +109,17 @@ const icons = {
   ),
 };
 const Icon = ({ d }: { d: keyof typeof icons }) => (
-  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
     {icons[d]}
   </svg>
 );
 
 function Nav({ path }: { path: string }) {
-  const cur = (p: string) => (path === p ? "page" : undefined);
+  const cur = (p: string) => (path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos")) ? "page" : undefined);
   return (
     <nav class="nav" aria-label="Principal">
       <a href="/" aria-current={cur("/")}><Icon d="home" />Inicio</a>
-      <a href="/movimientos" aria-current={cur("/movimientos")}><Icon d="list" />Movimientos</a>
+      <a href="/cuentas" aria-current={cur("/cuentas")}><Icon d="wallet" />Cuentas</a>
       <a href="/cargar" aria-label="Cargar movimiento" aria-current={cur("/cargar")}>
         <span class="plus">
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>

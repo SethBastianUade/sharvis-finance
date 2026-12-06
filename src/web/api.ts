@@ -41,7 +41,16 @@ export interface Summary {
     netCents: number;
   };
 }
-export interface Projection { openingCents: number; months: { month: string; inCents: number; outCents: number; endCents: number }[]; firstNegative: string | null }
+/** Each month on its own: what comes in, what goes out (card dues apart) and what is left that month. Not cumulative. */
+export interface Projection { months: { month: string; ingresosCents: number; egresosCents: number; cardDuesCents: number; netCents: number; negative: boolean }[] }
+export interface Balances {
+  accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number }[];
+  cards: { id: number; name: string; debtCents: number; nextDueDate: string | null; nextDueCents: number; paysFromAccountId: number | null }[];
+  buckets: { disponible: number; invertido: number; prestado: number };
+  totalDisponibleCents: number;
+  cardsPendingCents: number;
+  availableAfterCardsCents: number;
+}
 export interface InflationState {
   source: string;
   checkedAt: string | null;
@@ -102,6 +111,9 @@ export interface Line {
   pendingCents: number;
   pending: boolean;
   overdue: boolean;
+  /** Card statements: what is still unpaid, and whether it is fully paid. */
+  outstandingCents?: number;
+  paid?: boolean;
 }
 export interface Due {
   today: string;

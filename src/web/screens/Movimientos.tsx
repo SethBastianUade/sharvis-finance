@@ -17,12 +17,14 @@ function dayLabel(iso: string) {
   return d.toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
 }
 
-export function Movimientos() {
-  const [f, setF] = useState(state);
+/** All movements, or one account's when opened from Cuentas (/cuentas/:id); that view keeps its own filters. */
+export function Movimientos({ accountId }: { accountId?: string }) {
+  const [f, setF] = useState(accountId ? { ...state, kind: "", status: "", q: "", accountId } : state);
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
-  const set = (patch: Partial<typeof f>) => setF((s) => (state = { ...s, ...patch }));
+  const set = (patch: Partial<typeof f>) => setF((s) => (accountId ? { ...s, ...patch } : (state = { ...s, ...patch })));
+  const account = accountId ? accounts.find((a) => String(a.id) === accountId) : undefined;
 
   useEffect(() => {
     api<Account[]>("/accounts").then(setAccounts, () => {});
@@ -59,12 +61,15 @@ export function Movimientos() {
   return (
     <main class="screen">
       <div class="top">
-        <h1>Movimientos</h1>
+        <div>
+          {accountId && <a href="/cuentas" class="eyebrow">← Cuentas</a>}
+          <h1>{accountId ? account?.name ?? "Cuenta" : "Movimientos"}</h1>
+        </div>
         <div style={{ display: "flex", alignItems: "center" }}>
           <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
           </button>
-          <span style={{ fontSize: "var(--fs-label)", fontWeight: 600, minWidth: 72, textAlign: "center", textTransform: "capitalize" }} aria-live="polite">
+          <span class="month-label" aria-live="polite">
             {MONTHS[mo - 1]} {y}
           </span>
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
@@ -85,18 +90,18 @@ export function Movimientos() {
         <label>
           <span class="sr-only">Estado</span>
           <select class="input" value={f.status} onChange={(e) => set({ status: e.currentTarget.value })}>
-            <option value="">Real y previsto</option>
+            <option value="">Estado: todos</option>
             <option value="real">Solo real</option>
             <option value="previsto">Solo previsto</option>
           </select>
         </label>
-        <label>
+        {!accountId && <label>
           <span class="sr-only">Cuenta</span>
           <select class="input" value={f.accountId} onChange={(e) => set({ accountId: e.currentTarget.value })}>
-            <option value="">Todas las cuentas</option>
+            <option value="">Cuentas: todas</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
-        </label>
+        </label>}
       </div>
 
       <div class="totals">
@@ -117,7 +122,6 @@ export function Movimientos() {
               return (
                 <li key={m.id}>
                   <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
-                    <span class="avatar" aria-hidden="true">{title.charAt(0).toUpperCase()}</span>
                     <span class="grow">
                       <span class="title">{title}</span>
                       <span class="sub">{m.kind === "transfer" ? "Entre cuentas" : m.accountName}{m.note ? ` · ${m.note}` : ""}</span>

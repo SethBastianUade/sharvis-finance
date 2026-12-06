@@ -1,0 +1,171 @@
+// Cuentas: what is in each account right now, what the cards will take, and "Mover plata" between accounts.
+import { useEffect, useState } from "preact/hooks";
+import { todayAR } from "../../shared/dates";
+import { formatMoney, parseMoney } from "../../shared/money";
+import { api, errText, type Balances } from "../api";
+import { Sheet } from "../components/Sheet";
+import { navigate } from "../router";
+
+const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
+const KIND: Record<string, string> = { banco: "Banco", billetera: "Billetera", efectivo: "Efectivo", broker: "Broker", prestamos: "Préstamos" };
+
+type Acct = Balances["accounts"][number];
+
+export function Cuentas() {
+  const [b, setB] = useState<Balances | null>(null);
+  const [error, setError] = useState("");
+  const [moving, setMoving] = useState(false);
+  const [version, setVersion] = useState(0);
+  useEffect(() => void api<Balances>("/balances").then((r) => (setB(r), setError("")), (e) => setError(errText(e))), [version]);
+
+  const accounts = (b?.accounts ?? []).filter((a) => a.kind !== "tarjeta");
+  return (
+    <main class="screen">
+      <div class="top">
+        <h1>Cuentas</h1>
+        <button class="btn secondary" style={{ height: 44 }} onClick={() => setMoving(true)} disabled={accounts.length < 2}>Mover plata</button>
+      </div>
+      {error && <p class="error" role="alert">{error}</p>}
+
+      {b && (
+        <>
+          <section style={{ marginTop: 18 }}>
+            <span class="eyebrow">Total disponible</span>
+            <strong class={`figure ${b.totalDisponibleCents < 0 ? "neg" : ""}`}>{formatMoney(b.totalDisponibleCents)}</strong>
+            <div class="totals">
+              <div><span class="sub">Tarjetas a pagar</span><strong class="debt">{formatMoney(b.cardsPendingCents)}</strong></div>
+              <div><span class="sub">Te queda después</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : "pos"}>{formatMoney(b.availableAfterCardsCents)}</strong></div>
+            </div>
+            <p class="muted" style={{ margin: "8px 0 0" }}>Las tarjetas se pagan con la plata del total; al pagar un resumen elegís de qué cuenta sale.</p>
+          </section>
+
+          {BUCKETS.map(([key, label]) => {
+            const list = accounts.filter((a) => a.bucket === key);
+            if (list.length === 0) return null;
+            return (
+              <section class="card" key={key}>
+                <div class="day-head">
+                  <h2>{label}</h2>
+                  <span class="money">{formatMoney(b.buckets[key])}</span>
+                </div>
+                <ul class="list">
+                  {list.map((a) => <AccountRow key={a.id} a={a} />)}
+                </ul>
+              </section>
+            );
+          })}
+
+          {b.cards.length > 0 && (
+            <section class="card">
+              <h2>Tarjetas</h2>
+              <ul class="list">
+                {b.cards.map((c) => (
+                  <li key={c.id}>
+                    <button class="item" onClick={() => navigate(`/cuentas/${c.id}`)}>
+                      <span class="grow">
+                        <span class="title">{c.name}</span>
+                        <span class="sub">
+                          {c.nextDueDate ? <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents)}</span></> : "sin vencimientos"}
+                        </span>
+                      </span>
+                      <span class={`money ${c.debtCents > 0 ? "debt" : ""}`}>{formatMoney(c.debtCents)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <p style={{ marginTop: 18 }}><a href="/movimientos" class="link" style={{ paddingLeft: 0 }}>Todos los movimientos →</a></p>
+        </>
+      )}
+
+      {moving && b && <MoveSheet accounts={accounts} onClose={() => setMoving(false)} onDone={() => (setMoving(false), setVersion((v) => v + 1))} />}
+    </main>
+  );
+}
+
+function AccountRow({ a }: { a: Acct }) {
+  return (
+    <li>
+      <button class="item" onClick={() => navigate(`/cuentas/${a.id}`)}>
+        <span class="grow">
+          <span class="title">{a.name}</span>
+          <span class="sub">{KIND[a.kind] ?? a.kind}{a.currency === "USD" ? " · dólares" : ""}</span>
+        </span>
+        <span class={`money ${a.balanceCents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(a.balanceCents, a.currency)}</span>
+      </button>
+    </li>
+  );
+}
+
+function MoveSheet({ accounts, onClose, onDone }: { accounts: Acct[]; onClose: () => void; onDone: () => void }) {
+  const [from, setFrom] = useState(String(accounts[0]?.id ?? ""));
+  const fromAcct = accounts.find((a) => String(a.id) === from);
+  // A movement has one amount, so money only moves between accounts in the same currency.
+  const targets = accounts.filter((a) => String(a.id) !== from && a.currency === fromAcct?.currency);
+  const [to, setTo] = useState(String(targets[0]?.id ?? ""));
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(todayAR());
+  const [note, setNote] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const toValid = targets.some((a) => String(a.id) === to) ? to : String(targets[0]?.id ?? "");
+
+  async function submit(e: Event) {
+    e.preventDefault();
+    const cents = parseMoney(amount);
+    if (cents === null || cents <= 0) return setError("Revisá el monto");
+    if (!toValid) return setError("Elegí la cuenta destino");
+    setBusy(true);
+    setError("");
+    try {
+      await api("/movements", {
+        method: "POST",
+        body: { kind: "transfer", status: "real", date, accountId: Number(from), toAccountId: Number(toValid), amountCents: cents, ...(note.trim() && { note: note.trim() }) },
+      });
+      onDone();
+    } catch (err) {
+      setError(errText(err));
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet title="Mover plata" onClose={onClose}>
+      <form onSubmit={submit}>
+        <label class="field">
+          <span>Desde</span>
+          <select class="input" value={from} onChange={(e) => setFrom(e.currentTarget.value)}>
+            {accounts.map((a) => <option key={a.id} value={a.id}>{a.name} · {formatMoney(a.balanceCents, a.currency)}</option>)}
+          </select>
+        </label>
+        <label class="field">
+          <span>Hacia</span>
+          <select class="input" value={toValid} onChange={(e) => setTo(e.currentTarget.value)}>
+            {targets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+          </select>
+        </label>
+        <div class="row">
+          <label class="field">
+            <span>Monto</span>
+            <input class="input" inputMode="decimal" autocomplete="off" placeholder="0" required value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+          </label>
+          <label class="field">
+            <span>Fecha</span>
+            <input class="input" type="date" required value={date} onInput={(e) => setDate(e.currentTarget.value)} />
+          </label>
+        </div>
+        <label class="field">
+          <span>Nota (opcional)</span>
+          <input class="input" value={note} maxLength={200} onInput={(e) => setNote(e.currentTarget.value)} />
+        </label>
+        {error && <p class="error" role="alert">{error}</p>}
+        <button class="btn block" disabled={busy}>{busy ? "Moviendo…" : "Mover"}</button>
+        <button type="button" class="link" style={{ width: "100%", marginTop: 4 }} onClick={onClose}>Cancelar</button>
+      </form>
+    </Sheet>
+  );
+}
