@@ -1,16 +1,15 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { addMonths } from "../../shared/dates";
 import { groupInstallments } from "../../shared/entry";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
-import { RealTag, RealToggle, useRealView } from "../real";
+import { RealChip, RealTag, useRealView } from "../real";
+import { MonthNav } from "../components/MonthNav";
 import { Loading, SkDays, SkTotals } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import { CardStatement } from "../components/CardStatement";
 import { SpendHelp } from "../components/SpendHelp";
 
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Correcciones"]] as const;
 
 // Kept at module level so coming back from editing a row returns to the same month and filters.
@@ -85,8 +84,6 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   // With a status filter or a search the summary no longer describes the list: show what is listed instead.
   const listed = !!(f.status || f.q);
 
-  const [y, mo] = f.month.split("-").map(Number) as [number, number];
-  const shift = (n: number) => set({ month: addMonths(`${f.month}-01`, n).slice(0, 7) });
 
   return (
     <main class="screen">
@@ -95,18 +92,9 @@ export function Movimientos({ accountId }: { accountId?: string }) {
           {accountId && <a href="/cuentas" class="eyebrow">← Cuentas</a>}
           <h1>{accountId ? account?.name ?? "Cuenta" : "Movimientos"}</h1>
         </div>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
-          </button>
-          <span class="month-label" aria-live="polite">
-            {MONTHS[mo - 1]} {y}
-          </span>
-          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
       </div>
+      <MonthNav month={f.month} onChange={(month) => set({ month })} />
+      <RealChip />
 
       {isCard && <CardStatement card={account!} accounts={accounts} onPaid={() => setF((s) => ({ ...s }))} />}
 
@@ -136,7 +124,6 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         </label>}
       </div>
 
-      <RealToggle />
       {rows && listed ? (
         <div class="totals">
           {!isCard && <div><span class="muted">Ingresos listados <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>}

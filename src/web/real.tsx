@@ -59,14 +59,25 @@ export function convProjection(p: Projection, c: (cents: number, month: string) 
 
 export const REAL_HELP = "«Pesos de hoy» solo cambia cómo ves los montos (los lleva a pesos de este mes con el IPC); «Ajustar por inflación» cambia los montos nominales proyectados de los recurrentes.";
 
+/** The preference itself, in Ajustes → Inflación: one choice for every screen. */
 export function RealToggle() {
   const v = useRealView();
   return (
-    <div class="seg" role="group" aria-label="Cómo ver los montos" title={REAL_HELP} style={{ marginTop: 12 }}>
-      <button type="button" aria-pressed={real === false} disabled={real === null} onClick={() => save(false)}>Nominal</button>
-      <button type="button" aria-pressed={v.on} disabled={real === null} onClick={() => save(true)}>Pesos de hoy</button>
+    <div class="field" style={{ marginTop: 0 }}>
+      <span id="real-l">Mostrar montos en</span>
+      <div class="seg" role="group" aria-labelledby="real-l">
+        <button type="button" aria-pressed={real === false} disabled={real === null} onClick={() => save(false)}>Nominal</button>
+        <button type="button" aria-pressed={v.on} disabled={real === null} onClick={() => save(true)}>Pesos de hoy</button>
+      </div>
     </div>
   );
+}
+
+/** Discreet reminder on screens with converted amounts, linking to the setting; nothing in Nominal. */
+export function RealChip() {
+  const v = useRealView();
+  if (!v.on) return null;
+  return <a class="real-chip" href="/ajustes?seccion=inflacion">En pesos de hoy · cambiar</a>;
 }
 
 /** Tag next to a converted total; nothing in Nominal. */

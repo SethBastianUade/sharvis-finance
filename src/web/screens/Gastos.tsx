@@ -5,14 +5,13 @@ import { addMonth } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type GroupTotal, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
-import { RealTag, RealToggle, useRealView } from "../real";
+import { RealChip, RealTag, useRealView } from "../real";
+import { MonthNav } from "../components/MonthNav";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
 import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const short = (m: string) => MONTHS[Number(m.slice(5)) - 1]!;
 const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
 const pct = (bp: number) => `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`;
 const share = (part: number, total: number) => `${total > 0 ? Math.round((part / total) * 100) : 0}%`;
@@ -35,7 +34,6 @@ export function Gastos() {
   }, [month]);
 
   const cur = s?.month ?? month;
-  const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   const k = s?.kpis;
   // Converted totals ("pesos de hoy"); percentages stay nominal vs nominal, which is what they compare.
   const t = s && {
@@ -52,18 +50,10 @@ export function Gastos() {
           <a href="/" class="eyebrow">← Inicio</a>
           <h1>Gastos</h1>
         </div>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
-          </button>
-          <span class="month-label" aria-live="polite">{cur ? `${short(cur)} ${cur.slice(0, 4)}` : ""}</span>
-          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
       </div>
+      <MonthNav month={cur} onChange={setMonth} />
+      <RealChip />
       {error && <LoadError msg={error} />}
-      <RealToggle />
 
       {!s && !error && (
         <Loading>

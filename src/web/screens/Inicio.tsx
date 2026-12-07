@@ -8,7 +8,8 @@ import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/
 import { ProjectionChart } from "./Proyeccion";
 import { Loading, Sk, SkBars, SkChart, SkTotals } from "../components/Skeleton";
 import { coverageText, runsOutText } from "./Cobertura";
-import { convProjection, RealTag, RealToggle, useRealView } from "../real";
+import { convProjection, RealChip, RealTag, useRealView } from "../real";
+import { MonthNav } from "../components/MonthNav";
 import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 import { dismissed, FirstSteps } from "../components/FirstSteps";
@@ -85,8 +86,6 @@ export function Inicio({ userId }: { userId: number }) {
   useEffect(() => void api<Projection>("/projection?months=12").then(setProj, (e) => setError(errText(e))), []);
   useEffect(() => void api<Runway>("/runway").then(setRunway, () => {}), []); // optional card: Inicio works without it
 
-  const cur = data?.month ?? month;
-  const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   const list = data ? kpis(data, runway, v.c, v.on) : [];
   // A brand-new user gets the first steps instead of a carousel of zeros.
   if (data && showFirstSteps(data.started, skipped)) {
@@ -102,20 +101,9 @@ export function Inicio({ userId }: { userId: number }) {
     <main class="screen">
       <div class="top">
         <h1>Inicio</h1>
-        <div style={{ display: "flex", alignItems: "center" }}>
-          <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
-          </button>
-          <span class="month-label" aria-live="polite">
-            {cur ? `${short(cur)} ${cur.slice(0, 4)}` : ""}
-          </span>
-          <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
-          </button>
-        </div>
       </div>
+      <RealChip />
       {error && <LoadError msg={error} />}
-      <RealToggle />
 
       {!data && !error && (
         <Loading>
@@ -130,7 +118,7 @@ export function Inicio({ userId }: { userId: number }) {
       )}
       {data && (reduced ? <KpiList items={list} /> : <Carousel items={list} />)}
       {data && <Patrimonio s={data} />}
-      {data && <MonthSummary s={data} />}
+      {data && <MonthSummary s={data} onMonth={setMonth} />}
       {!proj && !error && (
         <Loading>
           <section class="card"><div class="day-head"><h2><Sk w={190} /></h2></div><SkChart /></section>
@@ -227,7 +215,7 @@ function Patrimonio({ s }: { s: Summary }) {
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function MonthSummary({ s }: { s: Summary }) {
+function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void }) {
   const { c } = useRealView();
   const m = s.month;
   const t = {
@@ -257,7 +245,8 @@ function MonthSummary({ s }: { s: Summary }) {
     );
   return (
     <section class="card">
-      <h2>Resumen de {long(s.month)} <RealTag month={m} /></h2>
+      <h2 style={{ marginBottom: 0 }}>Resumen del mes <RealTag month={m} /></h2>
+      <MonthNav month={m} onChange={onMonth} />
       <div class="totals">
         <div><span class="sub">Consumiste</span><strong>{formatMoney(t.consumisteCents)}</strong></div>
         <div><span class="sub">Pagás</span><strong>{formatMoney(t.gastosMyShareCents)}</strong></div>

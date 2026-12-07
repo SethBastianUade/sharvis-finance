@@ -3,7 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Projection, type Runway } from "../api";
 import { coverageText, runsOutText } from "./Cobertura";
-import { convProjection, RealTag, RealToggle, useRealView } from "../real";
+import { convProjection, RealChip, RealTag, useRealView } from "../real";
 import { Loading, Sk, SkChart, SkList } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 
@@ -76,7 +76,7 @@ export function Proyeccion() {
           <h1>Proyección</h1>
         </div>
       </div>
-      <RealToggle />
+      <RealChip />
       {error && <LoadError msg={error} />}
       {!p && !error && (
         <Loading>

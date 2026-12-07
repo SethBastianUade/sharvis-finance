@@ -1,6 +1,6 @@
 import { useEffect, useState } from "preact/hooks";
 import { navigate } from "../router";
-import { REAL_HELP } from "../real";
+import { REAL_HELP, RealToggle } from "../real";
 import { Sheet } from "../components/Sheet";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 import { Loading, SkBars, SkList } from "../components/Skeleton";
@@ -454,8 +454,9 @@ function Inflation() {
   const checked = st?.checkedAt ? new Date(st.checkedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "nunca";
 
   return (
-    <Section title="Inflación" onAdd={() => setAdding(true)}>
+    <Section title="Inflación" open={new URLSearchParams(location.search).get("seccion") === "inflacion"} onAdd={() => setAdding(true)}>
       <div class="card" style={{ marginTop: 0 }}>
+        <RealToggle />
         <AdjustPicker />
         <p class="muted">Fuente: {st?.source ?? "…"}. Última consulta: {checked}</p>
         {st?.error && <p class="error" role="alert">La última actualización falló ({st.error}); se mantienen los datos anteriores.</p>}
@@ -507,7 +508,7 @@ function AdjustPicker() {
     }
   }
   return (
-    <div class="field" style={{ marginTop: 0 }}>
+    <div class="field" style={{ marginTop: 16 }}>
       <span id="adj-l">Ajustar por inflación</span>
       <div class="seg" role="group" aria-labelledby="adj-l">
         {ADJUST.map((o) => (

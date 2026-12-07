@@ -2,6 +2,7 @@
 // Queda in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
 import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
+import { MonthNav } from "../components/MonthNav";
 import { StatementSheet, rowTitle } from "../components/StatementSheet";
 import { addMonth, monthRange } from "../../shared/dates";
 import { currentMonth } from "../../shared/agenda";
@@ -347,18 +348,9 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
     return () => void (live = false);
   }, [month]);
   const cur = w?.month ?? month;
-  const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   return (
     <>
-      <div class="ag-week-nav">
-        <button class="icon-btn" aria-label="Mes anterior" onClick={() => shift(-1)}>
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 6-6 6 6 6" /></svg>
-        </button>
-        <h2 aria-live="polite">{cur ? monthName(cur) : ""}</h2>
-        <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
-          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
-        </button>
-      </div>
+      <MonthNav month={cur} onChange={setMonth} />
       <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</p>
       {error && <LoadError msg={error} />}
       {!w && !error && (
