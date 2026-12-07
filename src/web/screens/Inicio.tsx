@@ -1,7 +1,7 @@
 // Inicio: KPI carousel, today's patrimonio, the month summary by group and the 12-month projection (nominal, per month).
 import { useEffect, useState } from "preact/hooks";
 import { addMonth } from "../../shared/dates";
-import { compactMoney, formatMoney } from "../../shared/money";
+import { formatMoney } from "../../shared/money";
 import { api, errText, type Projection, type Runway, type Summary } from "../api";
 import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
@@ -146,13 +146,16 @@ export function Inicio({ userId }: { userId: number }) {
 function Carousel({ items }: { items: Kpi[] }) {
   const [idx, setIdx] = useState(lastIdx % items.length);
   const front = items[idx]!;
-  const cards: WarpCard[] = items.map((k, i) => {
-    const look = WARP_CAROUSEL_CARDS[i % WARP_CAROUSEL_CARDS.length]!;
-    const { value, unit } = k.big ?? compactMoney(k.cents);
+  // Three blue looks cycle; the coral one (index 3) is kept for what you pay, the only "money out" card.
+  let blue = 0;
+  const cards: WarpCard[] = items.map((k) => {
+    const look = WARP_CAROUSEL_CARDS[k.to.startsWith("/gastos") ? 3 : blue++ % 3]!;
+    const { value, unit } = k.big ?? { value: formatMoney(k.cents, "ARS", true), unit: "" };
     return { ...look, title: k.title, value, unit, footer: k.footer, detail: "none", labels: undefined };
   });
   return (
-    <div class="hero">
+    <>
+      <div class="hero">
       <WarpCarousel
         cards={cards}
         defaultIndex={idx}
@@ -165,8 +168,9 @@ function Carousel({ items }: { items: Kpi[] }) {
         ariaLabel="Indicadores del mes. Deslizá o usá las flechas para ver más; tocá la tarjeta del frente o Enter para abrirla."
         style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: "176%", height: "100%", minHeight: 0, aspectRatio: "auto" }}
       />
+      </div>
       <a href={front.to} class="hero-cta" aria-label={`Ver ${front.title.replace("\n", " ")}`}>Ver <span aria-hidden="true">→</span></a>
-    </div>
+    </>
   );
 }
 

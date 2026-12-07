@@ -8,7 +8,7 @@
   background: color-mix(in srgb, var(--accent) 18%, var(--bg));
   border-top: 2px solid var(--accent-2); border-bottom: 1px solid var(--line-strong);
 }
-.ag-month-head h2 { margin: 0; font-family: var(--font-ui); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink); }
+.ag-month-head h2 { margin: 0; font-family: var(--font-ui); font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink); }
 .ag-month-sum {
   display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0;
   font-size: var(--fs-tiny); color: var(--label);

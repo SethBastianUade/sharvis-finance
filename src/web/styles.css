@@ -30,17 +30,19 @@
   --font-num: "Geist Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
 
   /* Type scale, mobile first: body >= 16px so iOS never zooms into a focused field. */
-  --fs-body: 16px;
-  --fs-input: 17px;
-  --fs-label: 15px;
-  --fs-small: 14px;
+  /* Type scale: five steps plus one display size (login title, amount entry). Weights: 400, 500, 600. */
   --fs-tiny: 12px;
-  --fs-h1: 30px;
-  --fs-h2: 18px;
-  --fs-item: 16px;
-  --fs-money: 16px;
-  --fs-stat: 18px;
-  --fs-figure: 34px;
+  --fs-small: 14px;
+  --fs-body: 16px;
+  --fs-h2: 20px;
+  --fs-h1: 32px;
+  --fs-display: 44px;
+  --fs-input: var(--fs-body); /* 16 keeps iOS from zooming on focus */
+  --fs-label: var(--fs-body);
+  --fs-item: var(--fs-body);
+  --fs-money: var(--fs-body);
+  --fs-stat: var(--fs-h2);
+  --fs-figure: var(--fs-h1);
 
   --r-sm: 8px;
   --r: 12px;
@@ -66,6 +68,7 @@ a { color: var(--accent-2); text-decoration: none; }
 
 .screen { max-width: 520px; margin: 0 auto; min-height: 100dvh; padding: 18px var(--gutter) calc(112px + env(safe-area-inset-bottom)); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 48px; }
+strong, b, h3 { font-weight: 600; }
 h1 { margin: 0; font-size: var(--fs-h1); font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; }
 h2 { margin: 0 0 10px; font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
 h3 { font-family: var(--font-ui); }
@@ -126,7 +129,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .amount { text-align: center; padding: 18px 0 6px; }
 /* "$" and the number sit together as one centred group: a hidden copy of the text sizes the input to what is typed. */
 .amount-row { display: flex; justify-content: center; align-items: baseline; gap: 8px; }
-.amount-fit { display: inline-grid; min-width: 0; max-width: calc(100% - 50px); font-size: 46px; }
+.amount-fit { display: inline-grid; min-width: 0; max-width: calc(100% - 50px); font-size: var(--fs-display); }
 .amount-fit > * { grid-area: 1 / 1; font-size: inherit; font-weight: 500; letter-spacing: -0.05em; padding: 0 2px; font-family: var(--font-num); }
 .amount-fit > span { visibility: hidden; white-space: pre; overflow: hidden; }
 /* letter-spacing repeated here: the figures rule (input[inputmode]) outranks .amount-fit > *, and a narrower input clipped the last digit */
@@ -134,16 +137,16 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .amount input.neg { color: var(--neg); }
 .amount input.pos { color: var(--accent-2); }
 .amount input:focus { outline: none; }
-.amount .cur { font-size: 26px; color: var(--muted); }
+.amount .cur { font-size: var(--fs-h2); color: var(--muted); }
 
-/* Inicio hero: the KPI carousel, edge to edge, most of the first phone screen. */
-.hero { position: relative; overflow: hidden; height: clamp(380px, 60svh, 520px); margin: 6px calc(-1 * var(--gutter)) 0; }
+/* Inicio hero: the KPI carousel, edge to edge, about 42% of a phone screen so the summary shows above the fold. */
+.hero { position: relative; overflow: hidden; height: clamp(300px, 42svh, 400px); margin: 6px calc(-1 * var(--gutter)) 0; }
 /* "Ver →" under the front card: the card itself opens on tap; this makes it visible and reachable by keyboard. */
 .hero-cta {
-  position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
+  display: flex; width: max-content; margin: 4px auto 0; align-items: center; gap: 6px;
   min-height: var(--tap); padding: 0 18px; border: 1px solid rgba(169, 189, 230, 0.35); border-radius: 999px;
   background: rgba(4, 6, 11, 0.55); backdrop-filter: blur(6px); color: var(--accent-2);
-  font-family: var(--font-num); font-size: var(--fs-small); letter-spacing: 0.04em; text-transform: uppercase;
+  font-size: var(--fs-small); font-weight: 500;
 }
 .hero-cta:active { background: rgba(169, 189, 230, 0.14); }
 .kpi-link { display: block; color: inherit; min-height: var(--tap); }
@@ -175,7 +178,7 @@ button.item:active { background: rgba(140, 170, 255, 0.05); }
 .totals > div:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--line); }
 .totals > div:nth-child(n + 3) { border-top: 1px solid var(--line); }
 /* two figures side by side must fit a 375px phone: shrink with the viewport, never wrap */
-.totals strong { display: block; white-space: nowrap; font-size: clamp(15px, 4.6vw, var(--fs-stat)); font-weight: 500; margin-top: 2px; }
+.totals strong { display: block; white-space: nowrap; font-size: var(--fs-body); font-weight: 500; margin-top: 2px; }
 
 /* Bottom nav: dark glass, the + carries the carousel's numeral gradient and glow. */
 .nav {
@@ -202,7 +205,7 @@ dialog::backdrop { background: rgba(1, 3, 10, .7); backdrop-filter: blur(3px); }
 .kpis { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
 .kpis li { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .kpis li:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--line); }
-.kpis strong { display: block; white-space: nowrap; font-size: clamp(15px, 4.6vw, var(--fs-stat)); font-weight: 500; margin: 4px 0; }
+.kpis strong { display: block; white-space: nowrap; font-size: var(--fs-body); font-weight: 500; margin: 4px 0; }
 .bars { list-style: none; margin: 0; padding: 0; }
 .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; padding: 9px 0; }
 .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
@@ -261,9 +264,9 @@ details.more > summary { color: var(--ink); }
 .toast-wrap { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 0 var(--gutter); z-index: 6; pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 8px 4px 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); pointer-events: auto; }
 .week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
-.week strong { display: block; font-size: clamp(15px, 4.6vw, var(--fs-stat)); font-weight: 500; margin-top: 2px; white-space: nowrap; }
+.week strong { display: block; font-size: var(--fs-body); font-weight: 500; margin-top: 2px; white-space: nowrap; }
 .week > :last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 10px; }
-.week > :last-child strong { font-size: 24px; }
+.week > :last-child strong { font-size: var(--fs-h2); }
 
 /* Desktop enhancements only: phones get the base styles above. */
 @media (min-width: 768px) {
@@ -280,7 +283,7 @@ details.more > summary { color: var(--ink); }
 /* navy fallback when WebGL2 is missing; the shader paints over it */
 .shader-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: radial-gradient(circle at 50% 50%, #101a31, var(--bg) 70%); }
 .login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
-.login h1 { font-size: 44px; letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }
+.login h1 { font-size: var(--fs-display); letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }
 .pick-btn { text-align: left; cursor: pointer; }
 
 /* Loading skeletons (components/Skeleton.tsx): text-height bars with a slow shimmer; static with reduced motion. */
@@ -296,8 +299,8 @@ details.more > summary { color: var(--ink); }
 .sk-chip { display: inline-flex; align-items: center; width: 92px; }
 @keyframes sk-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; background: var(--surface-2); } }
-/* Inicio's carousel stand-in: the front card's size at rest (256×320 stage units, 176% wide stage). */
-.hero-sk { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 62.6%; max-height: 72.7%; aspect-ratio: 256 / 320; border-radius: 10px; }
+/* Inicio's carousel stand-in: the front card at rest; the stage is height-bound, so the card is 320/440 of the hero. */
+.hero-sk { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); height: 72.7%; width: auto; aspect-ratio: 256 / 320; border-radius: 10px; }
 .load-error { display: grid; gap: 10px; justify-items: start; margin: 12px 0; }
 .load-error .error { margin: 0; }
 ::selection { background: rgba(44, 74, 158, 0.65); color: var(--ink); }

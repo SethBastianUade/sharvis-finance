@@ -319,7 +319,7 @@ export function Cargar({ editId }: { editId: number | null }) {
         <button class="icon-btn" aria-label="Cerrar" onClick={() => history.back()}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
-        <h1 style={{ fontSize: 22 }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
+        <h1 style={{ fontSize: "var(--fs-h2)" }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
         <span style={{ width: 44 }} />
       </div>
 
@@ -342,7 +342,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           <div class="amount-row">
             <span class="cur">{cur === "USD" ? "US$" : "$"}</span>
             {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
-            <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((46 * 9) / amount.length))}px` } : undefined}>
+            <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
               <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} {...invalid("importe")} />
             </span>

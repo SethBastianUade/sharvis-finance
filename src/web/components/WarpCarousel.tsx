@@ -96,10 +96,10 @@ export const WARP_CAROUSEL_CARDS: WarpCard[] = [
     footer: "Seamless on every loop",
     detail: "cross",
     labels: ["Preview", "in", "out"],
-    numeral: ["#e2a6ff", "#fff6ff"],
-    accent: "#d9a8ff",
+    numeral: ["#c9d6f2", "#ffffff"],
+    accent: "#a9bde6",
     glow: "#4a6bc4",
-    mesh: ["#4c2d5f", "#3b2245", "#3e285b", "#33204f", "#381844", "#572571", "#644096", "#4f3688", "#8358f6", "#8d54f3", "#5e20ac", "#6e24b7", "#482e6d", "#261b48", "#825bf6", "#d48cff", "#d07bff", "#b359ff", "#2d1837", "#140a1b", "#2c1d66", "#3a2383", "#693bca", "#8b42ef", "#411c5b", "#300753", "#3b006e", "#500f79", "#7e31c1", "#9541f3", "#44245a", "#3f0c69", "#6f15b9", "#d17cff", "#e2a3ff", "#a668ff", "#4b2f60", "#4d2172", "#6819aa", "#9b48dc", "#965dc9", "#7745c4"],
+    mesh: ["#313b5b", "#252c42", "#2c3657", "#242d4b", "#1b2441", "#2b3a6b", "#465890", "#3c4c82", "#6483ea", "#607fe7", "#2a46a2", "#2f4cac", "#333f68", "#1e2745", "#6785ea", "#95abf6", "#859ff5", "#6586f3", "#1a2035", "#0b0f1a", "#223161", "#2a3d7c", "#4662bf", "#4f71e2", "#212d56", "#0d1c4d", "#081e66", "#172c71", "#3c58b6", "#4e72e6", "#283356", "#132562", "#2142ad", "#86a0f5", "#aabcf8", "#7391f4", "#333c5c", "#27376c", "#24419f", "#5370d1", "#657bc1", "#4f68ba"],
   },
   {
     title: "Frame rate\nsteady",
@@ -416,8 +416,8 @@ function paintCard(cv: HTMLCanvasElement, card: WarpCard, family: string) {
   const accent = parseColor(card.accent || "#ffffff");
 
   // title and footer
-  // Local change: captions were unreadable on a phone (7.9 cap height); 12 keeps them legible at 375px.
-  const small = sizeForCap(ctx, 400, family, 12, "H");
+  // Local change: captions were unreadable on a phone (7.9 cap height); 13 keeps them ≥12 px at 375px.
+  const small = sizeForCap(ctx, 400, family, 13, "H");
   ctx.font = fontStr(400, small, family);
   ctx.fillStyle = rgba(white, 0.92);
   const lines = (card.title || "").split("\n");
@@ -440,11 +440,15 @@ function paintCard(cv: HTMLCanvasElement, card: WarpCard, family: string) {
   }
 
   // numeral
-  const cap = 34;
-  const big = sizeForCap(ctx, 300, family, cap);
+  let cap = 34;
+  let big = sizeForCap(ctx, 300, family, cap);
+  const value = card.value || "";
+  ctx.font = fontStr(300, big, family);
+  // local change: full amounts ("$ 2.933.210") shrink to fit the card instead of being abbreviated
+  const fit = (CW - 34) / Math.max(1, ctx.measureText(value).width * (card.unit ? 1.15 : 1));
+  if (fit < 1) ((big *= fit), (cap *= fit));
   const unitPx = big * 0.31;
   ctx.font = fontStr(300, big, family);
-  const value = card.value || "";
   const vw = ctx.measureText(value).width;
   ctx.font = fontStr(300, unitPx, family);
   const uw = card.unit ? ctx.measureText(card.unit).width + 4 : 0;

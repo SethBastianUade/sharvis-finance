@@ -36,12 +36,3 @@ export function shareCents(amount: number, share: { mode: "pct" | "amount"; valu
   return Math.max(0, Math.min(amount, v));
 }
 
-/** Short form for big numerals: 124530025 → { value: "1,25", unit: "M" }; 41230000 → { value: "412", unit: "k" }. */
-export function compactMoney(cents: number): { value: string; unit: string } {
-  const pesos = Math.abs(cents) / 100;
-  const sign = cents < 0 ? "−" : "";
-  const n = (v: number, d: number) => v.toFixed(d).replace(".", ",");
-  if (pesos >= 1_000_000) return { value: sign + n(pesos / 1_000_000, pesos >= 100_000_000 ? 0 : pesos >= 10_000_000 ? 1 : 2), unit: "M" };
-  if (pesos >= 1_000) return { value: sign + n(pesos / 1_000, 0), unit: "k" };
-  return { value: sign + n(pesos, 0), unit: "" };
-}
