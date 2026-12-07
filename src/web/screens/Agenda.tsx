@@ -10,6 +10,7 @@ import { InflTag } from "./Proyeccion";
 import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type SkipRef, type Weeks } from "../api";
 import "./agenda.css";
 import { Loading, Sk, SkDays, SkTotals } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -178,7 +179,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
     Promise.all(months.map((m) => api<History>(`/agenda/history?month=${m}`))).then((r) => live && setPast(r), (e) => live && setError(errText(e)));
     return () => void (live = false);
   }, [desde, cur]);
-  if (error) return <p class="error" role="alert">{error}</p>;
+  if (error) return <LoadError msg={error} />;
   const curHist = past.find((h) => h.month === cur);
   if (!due || !curHist)
     return (
@@ -362,7 +363,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
         </button>
       </div>
       <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</p>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       {!w && !error && (
         <Loading>
           {[0, 1, 2].map((i) => (

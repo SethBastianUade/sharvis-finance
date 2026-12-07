@@ -181,6 +181,10 @@ export class ApiError extends Error {
 
 let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn);
+let onRetry = () => {};
+export const setRetryHandler = (fn: () => void) => (onRetry = fn);
+/** Re-mounts the current screen, so it fetches again. */
+export const retry = () => onRetry();
 
 export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const res = await fetch(`/api${path}`, {
@@ -193,7 +197,9 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   if (!res.ok) {
     // A wrong current password on /password is a 401 too, but the session is still fine.
     if (res.status === 401 && path !== "/login" && path !== "/password") onUnauthorized();
-    throw new ApiError(res.status, (data as { error?: string }).error ?? `Error ${res.status}`);
+    // Never show a bare HTTP code: a server error without a message gets a plain sentence.
+    const msg = (data as { error?: string }).error ?? (res.status >= 500 ? "Algo falló en el servidor. Probá de nuevo en un rato." : "No se pudo completar. Probá de nuevo.");
+    throw new ApiError(res.status, msg);
   }
   return data as T;
 }

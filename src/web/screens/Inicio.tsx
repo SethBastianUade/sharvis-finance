@@ -9,6 +9,7 @@ import { ProjectionChart } from "./Proyeccion";
 import { Loading, Sk, SkBars, SkChart, SkTotals } from "../components/Skeleton";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -59,7 +60,7 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
   ];
 }
 
-export function Inicio({ onLogout }: { onLogout: () => void }) {
+export function Inicio() {
   const [month, setMonth] = useState<string | null>(lastMonth);
   const [data, setData] = useState<Summary | null>(null);
   const [proj, setProj] = useState<Projection | null>(null);
@@ -80,12 +81,6 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
   useEffect(() => void api<Projection>("/projection?months=12").then(setProj, (e) => setError(errText(e))), []);
   useEffect(() => void api<Runway>("/runway").then(setRunway, () => {}), []); // optional card: Inicio works without it
 
-  async function logout() {
-    await api("/logout", { method: "POST" }).catch(() => {});
-    onLogout();
-    navigate("/");
-  }
-
   const cur = data?.month ?? month;
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   const list = data ? kpis(data, runway, v.c, v.on) : [];
@@ -104,10 +99,9 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
           <button class="icon-btn" aria-label="Mes siguiente" onClick={() => shift(1)}>
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m9 6 6 6-6 6" /></svg>
           </button>
-          <button class="link" onClick={logout}>Salir</button>
         </div>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       <RealToggle />
 
       {!data && !error && (

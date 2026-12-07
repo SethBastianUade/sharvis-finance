@@ -6,6 +6,7 @@ import { api, errText, type GroupTotal, type Movement, type Summary } from "../a
 import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -58,7 +59,7 @@ export function Gastos() {
           </button>
         </div>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       <RealToggle />
 
       {!s && !error && (
@@ -144,7 +145,7 @@ function GroupRows({ groupId, month }: { groupId: number; month: string }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [error, setError] = useState("");
   useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}&by=cash`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
-  if (error) return <p class="error" role="alert">{error}</p>;
+  if (error) return <LoadError msg={error} />;
   if (!rows) return <Loading><SkList n={2} style={{ borderTop: 0 }} /></Loading>;
   if (rows.length === 0) return <p class="muted">Sin movimientos cargados (puede ser un gasto mensual todavía no confirmado).</p>;
   return (

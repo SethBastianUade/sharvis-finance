@@ -14,10 +14,11 @@ export function parseMoney(input: string): number | null {
 const whole = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const cents2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** 1850050 → "$ 18.500,50", 150000 → "$ 1.500"; negative values get a minus sign. */
-export function formatMoney(cents: number, currency: "ARS" | "USD" = "ARS"): string {
-  const sign = cents < 0 ? "− " : "";
-  return `${sign}${currency === "USD" ? "US$" : "$"} ${(cents % 100 ? cents2 : whole).format(Math.abs(cents) / 100)}`;
+/** 1850050 → "$ 18.500,50", 150000 → "$ 1.500"; negative values get a minus sign. `round` drops the cents (lists and totals). */
+export function formatMoney(cents: number, currency: "ARS" | "USD" = "ARS", round = false): string {
+  const v = round ? Math.round(cents / 100) * 100 : cents;
+  const sign = v < 0 ? "− " : "";
+  return `${sign}${currency === "USD" ? "US$" : "$"} ${(v % 100 ? cents2 : whole).format(Math.abs(v) / 100)}`;
 }
 
 /** Splits `total` into `n` integer parts that add up exactly; the leftover cents go to the first part. */

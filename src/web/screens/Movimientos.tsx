@@ -6,9 +6,10 @@ import { api, errText, type Account, type Movement } from "../api";
 import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
 import { Loading, SkDays, SkTotals } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Ajustes"]] as const;
+const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Correcciones"]] as const;
 
 // Kept at module level so coming back from editing a row returns to the same month and filters.
 let state = { month: new Date().toISOString().slice(0, 7), kind: "", status: "", accountId: "", q: "" };
@@ -130,7 +131,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         </Loading>
       )}
 
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       {rows && rows.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>No hay movimientos en este mes.</p>}
 
       {days.map(([day, items]) => (
@@ -150,6 +151,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                     </span>
                     <span class="money">
                       <span class="neg" style={{ display: "block" }}>{formatMoney(-it.amountCents, first.currency)}</span>
+                      {it.myShareCents !== it.amountCents && <span class="badge">tu parte {formatMoney(it.myShareCents, first.currency)}</span>}
                       <span class="badge">{expanded ? "ocultar ▴" : "ver cuotas ▾"}</span>
                     </span>
                   </button>
@@ -195,6 +197,7 @@ function MovementRow({ m }: { m: Movement }) {
           <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
             {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
           </span>
+          {m.kind === "gasto" && m.myShareCents !== null && m.myShareCents !== m.amountCents && <span class="badge">tu parte {formatMoney(m.myShareCents, m.currency)}</span>}
           {m.status === "previsto" && <span class="badge gray">previsto</span>}
           {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
             : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}

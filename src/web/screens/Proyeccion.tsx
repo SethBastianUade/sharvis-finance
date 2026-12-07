@@ -5,6 +5,7 @@ import { api, errText, type Projection, type Runway } from "../api";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
 import { Loading, Sk, SkChart, SkList } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -18,7 +19,7 @@ export const InflTag = ({ missing }: { missing?: boolean }) => <span class="badg
 
 /** 12 bars of each month's own net; months below zero in coral. Tapping a bar picks that month when onPick is given. */
 export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; picked?: string | null; onPick?: (month: string) => void; real?: boolean }) {
-  const W = 360, H = 160, top = 10, bottom = 22;
+  const W = 360, H = 164, top = 10, bottom = 26;
   const months = p.months ?? [];
   const vals = months.map((m) => m.netCents);
   const hi = Math.max(0, ...vals), lo = Math.min(0, ...vals);
@@ -48,7 +49,7 @@ export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; pi
             <g key={m.month} onClick={onPick && (() => onPick(m.month))} style={onPick ? { cursor: "pointer" } : undefined} opacity={dim ? 0.4 : 1}>
               <rect x={i * bw} width={bw} y={top} height={H - top} fill="transparent" />
               <rect x={i * bw + bw * 0.2} width={bw * 0.6} y={Math.min(y0, y1)} height={Math.max(1, Math.abs(y1 - y0))} rx="2" fill={v < 0 ? "var(--neg)" : "url(#barpos)"} />
-              <text x={i * bw + bw / 2} y={H - 6} text-anchor="middle" font-size="10" style={{ fontFamily: "var(--font-num)" }} fill="var(--muted)">{short(m.month)}</text>
+              <text x={i * bw + bw / 2} y={H - 7} text-anchor="middle" font-size="13" style={{ fontFamily: "var(--font-num)" }} fill="var(--muted)">{short(m.month)}</text>
             </g>
           );
         })}
@@ -76,7 +77,7 @@ export function Proyeccion() {
         </div>
       </div>
       <RealToggle />
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       {!p && !error && (
         <Loading>
           <section style={{ marginTop: 18 }}><SkChart /><p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="60%" /></p></section>

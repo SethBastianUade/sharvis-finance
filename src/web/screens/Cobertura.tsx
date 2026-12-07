@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Runway } from "../api";
 import { Loading, Sk, SkFigure } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const long = (m: string) => `${MONTHS_LONG[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -27,7 +28,7 @@ export function Cobertura() {
           <h1>Cobertura</h1>
         </div>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       {!r && !error && (
         <Loading>
           <section style={{ marginTop: 18 }}>

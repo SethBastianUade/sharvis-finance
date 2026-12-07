@@ -84,6 +84,6 @@ export const SkDays = ({ days = 2, rows = 3 }: { days?: number; rows?: number })
 export const SkChart = () => (
   <>
     <p class="muted" style={{ marginTop: 0 }}><Sk w="100%" /> <Sk w="100%" /> <Sk w="55%" /></p>
-    <div class="sk sk-box" style={{ aspectRatio: "360 / 160" }} />
+    <div class="sk sk-box" style={{ aspectRatio: "360 / 164" }} />
   </>
 );

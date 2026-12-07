@@ -6,6 +6,7 @@ import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Currency, type Investments, type InvPosition, type PositionType } from "../api";
 import { Sheet } from "../components/Sheet";
 import { Loading, Sk, SkFigure, SkList } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["accion", "Acción", "Acciones"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
 const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`);
@@ -45,7 +46,7 @@ export function Inversiones() {
           <h1>Inversiones</h1>
         </div>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
       {!inv && !error && (
         <Loading>
           <section style={{ marginTop: 18 }}>

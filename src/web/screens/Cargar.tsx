@@ -58,11 +58,12 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
   const [conceptsReady, setConceptsReady] = useState(false);
+  const [accountsReady, setAccountsReady] = useState(false);
   const [plainGasto, setPlainGasto] = useState(false); // on an Invertido account: a fee or tax instead of a buy
   const amountRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    api<Account[]>("/accounts").then(setAccounts, (x) => setError(errText(x)));
+    api<Account[]>("/accounts").then((a) => (setAccounts(a), setAccountsReady(true)), (x) => setError(errText(x)));
     api<Concept[]>("/concepts").then((c) => (setConcepts(c), setConceptsReady(true)), (x) => setError(errText(x)));
     if (!e) {
       amountRef.current?.focus();
@@ -85,10 +86,15 @@ export function Cargar({ editId }: { editId: number | null }) {
     api<Statement[]>(`/accounts/${accountId}/statements?from=${addMonth(date.slice(0, 7), -1)}&count=27`).then(setStatements, () => {});
   }, [stmtKey]);
 
-  // Pre-fill once accounts and recent movements are in, for a new movement only.
+  // Account and concepts render only once everything that picks the defaults is in, so nothing jumps after first paint.
+  const loaded = accountsReady && conceptsReady && recent !== null;
+  const [prefilled, setPrefilled] = useState(!!e);
+  const ready = loaded && prefilled;
   useEffect(() => {
-    if (!e && accounts.length && recent && !accountId) chooseKind(kind);
-  }, [accounts, recent]);
+    if (!loaded || prefilled) return;
+    if (accounts.length && !accountId) chooseKind(kind);
+    setPrefilled(true); // same render as the defaults above
+  }, [loaded]);
 
   if (editId !== null && !editing) {
     return (
@@ -290,12 +296,16 @@ export function Cargar({ editId }: { editId: number | null }) {
 
         <label class="field">
           <span>{kind === "transfer" ? "Desde" : "Cuenta"}</span>
-          <select id="cuenta" class="input" value={accountId} onChange={(x) => chooseAccount(x.currentTarget.value)} {...invalid("cuenta")}>
-            <option value="" disabled>Elegí…</option>
-            {usable(kind).map((a) => (
-              <option key={a.id} value={a.id}>{a.name}</option>
-            ))}
-          </select>
+          {ready || error ? (
+            <select id="cuenta" class="input" value={accountId} onChange={(x) => chooseAccount(x.currentTarget.value)} {...invalid("cuenta")}>
+              <option value="" disabled>Elegí…</option>
+              {usable(kind).map((a) => (
+                <option key={a.id} value={a.id}>{a.name}</option>
+              ))}
+            </select>
+          ) : (
+            <Loading><div class="input"><Sk w="40%" /></div></Loading>
+          )}
           {errOf("cuenta")}
         </label>
 
@@ -363,11 +373,11 @@ export function Cargar({ editId }: { editId: number | null }) {
             <div class="field">
               <span id="concepto-l">Concepto</span>
               <div id="concepto" class="chips wrap" role="group" aria-labelledby="concepto-l" tabIndex={-1} {...invalid("concepto")}>
-                {!conceptsReady && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
-                {chipConcepts.map((c) => (
+                {!ready && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
+                {ready && chipConcepts.map((c) => (
                   <button type="button" class="chip" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => pickConcept(String(c.id))}>{conceptLabel(c)}</button>
                 ))}
-                {conceptOpts.length > chipConcepts.length && (
+                {ready && conceptOpts.length > chipConcepts.length && (
                   <button type="button" class="chip more" onClick={() => (setQuery(""), setPicking(true))}>Ver todos</button>
                 )}
               </div>

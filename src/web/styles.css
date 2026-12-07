@@ -289,3 +289,6 @@ details.more > summary { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .sk { animation: none; background: var(--surface-2); } }
 /* Inicio's carousel stand-in: the front card's size at rest (256×320 stage units, 176% wide stage). */
 .hero-sk { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 62.6%; max-height: 72.7%; aspect-ratio: 256 / 320; border-radius: 10px; }
+.load-error { display: grid; gap: 10px; justify-items: start; margin: 12px 0; }
+.load-error .error { margin: 0; }
+::selection { background: rgba(44, 74, 158, 0.65); color: var(--ink); }

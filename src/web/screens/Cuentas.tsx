@@ -6,6 +6,7 @@ import { api, errText, type Balances } from "../api";
 import { Sheet } from "../components/Sheet";
 import { navigate } from "../router";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
+import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -35,7 +36,7 @@ export function Cuentas() {
             <h1>{label}</h1>
           </div>
         </div>
-        {error && <p class="error" role="alert">{error}</p>}
+        {error && <LoadError msg={error} />}
         {!b && !error && (
           <Loading>
             <section style={{ marginTop: 18 }}><SkFigure /><SkList n={2} style={{ marginTop: 16 }} /></section>
@@ -62,7 +63,7 @@ export function Cuentas() {
         <h1>Cuentas</h1>
         <button class="btn secondary" style={{ height: 44 }} onClick={() => setMoving(true)} disabled={accounts.length < 2}>Mover plata</button>
       </div>
-      {error && <p class="error" role="alert">{error}</p>}
+      {error && <LoadError msg={error} />}
 
       {!b && !error && (
         <Loading>
@@ -81,10 +82,10 @@ export function Cuentas() {
         <>
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Total disponible</span>
-            <strong class={`figure ${b.totalDisponibleCents < 0 ? "neg" : ""}`}>{formatMoney(b.totalDisponibleCents)}</strong>
+            <strong class={`figure ${b.totalDisponibleCents < 0 ? "neg" : ""}`}>{formatMoney(b.totalDisponibleCents, "ARS", true)}</strong>
             <div class="totals">
-              <div><span class="sub">Tarjetas a pagar</span><strong class="debt">{formatMoney(b.cardsPendingCents)}</strong></div>
-              <div><span class="sub">Te queda después</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : "pos"}>{formatMoney(b.availableAfterCardsCents)}</strong></div>
+              <div><span class="sub">Tarjetas a pagar</span><strong class="debt">{formatMoney(b.cardsPendingCents, "ARS", true)}</strong></div>
+              <div><span class="sub">Te queda después</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : "pos"}>{formatMoney(b.availableAfterCardsCents, "ARS", true)}</strong></div>
             </div>
             <p class="muted" style={{ margin: "8px 0 0" }}>Las tarjetas se pagan con la plata del total; al pagar un resumen elegís de qué cuenta sale.</p>
           </section>
@@ -96,7 +97,7 @@ export function Cuentas() {
               <section class="card" key={key}>
                 <div class="day-head">
                   <h2>{label}</h2>
-                  <span class="money">{formatMoney(b.buckets[key])}</span>
+                  <span class="money">{formatMoney(b.buckets[key], "ARS", true)}</span>
                 </div>
                 {key === "invertido" && <a href="/inversiones" class="link" style={{ display: "inline-flex", alignItems: "center", paddingLeft: 0 }}>Ver inversiones →</a>}
                 <ul class="list">
@@ -116,10 +117,10 @@ export function Cuentas() {
                       <span class="grow">
                         <span class="title">{c.name}</span>
                         <span class="sub">
-                          {c.nextDueDate ? <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents)}</span></> : "sin vencimientos"}
+                          {c.nextDueDate ? <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></> : "sin vencimientos"}
                         </span>
                       </span>
-                      <span class={`money ${c.debtCents > 0 ? "debt" : ""}`}>{formatMoney(c.debtCents)}</span>
+                      <span class={`money ${c.debtCents > 0 ? "debt" : ""}`}>{formatMoney(c.debtCents, "ARS", true)}</span>
                     </button>
                   </li>
                 ))}
@@ -137,14 +138,17 @@ export function Cuentas() {
 }
 
 function AccountRow({ a }: { a: Acct }) {
+  // The kind only adds information when the name doesn't already say it ("Banco / Banco").
+  const kind = KIND[a.kind] ?? a.kind;
+  const sub = [kind.toLowerCase() === a.name.trim().toLowerCase() ? "" : kind, a.currency === "USD" ? "dólares" : ""].filter(Boolean).join(" · ");
   return (
     <li>
       <button class="item" onClick={() => navigate(`/cuentas/${a.id}`)}>
         <span class="grow">
           <span class="title">{a.name}</span>
-          <span class="sub">{KIND[a.kind] ?? a.kind}{a.currency === "USD" ? " · dólares" : ""}</span>
+          {sub && <span class="sub">{sub}</span>}
         </span>
-        <span class={`money ${a.balanceCents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(a.balanceCents, a.currency)}</span>
+        <span class={`money ${a.balanceCents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(a.balanceCents, a.currency, true)}</span>
       </button>
     </li>
   );

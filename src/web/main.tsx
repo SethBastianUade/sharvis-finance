@@ -1,7 +1,7 @@
 import "./styles.css";
-import { render } from "preact";
+import { Fragment, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { api, errText, setUnauthorizedHandler } from "./api";
+import { api, errText, setRetryHandler, setUnauthorizedHandler } from "./api";
 import { onLinkClick, usePath } from "./router";
 import { Movimientos } from "./screens/Movimientos";
 import { Cargar } from "./screens/Cargar";
@@ -22,8 +22,11 @@ function App() {
   const path = full.split("?")[0]!;
   // undefined = still checking the session, null = logged out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
+  const [gen, setGen] = useState(0); // bumped by "Reintentar" to re-mount the screen
+
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null));
+    setRetryHandler(() => setGen((g) => g + 1));
     api<Me>("/me").then(setMe, () => setMe(null));
   }, []);
 
@@ -34,6 +37,7 @@ function App() {
   const acct = path.match(/^\/cuentas\/(\d+)$/);
   return (
     <div onClick={onLinkClick}>
+      <Fragment key={gen}>
       {path === "/movimientos" ? (
         <Movimientos key={full} />
       ) : acct ? (
@@ -55,8 +59,9 @@ function App() {
       ) : path === "/ajustes" ? (
         <Ajustes key={full} email={me.email} onLogout={() => setMe(null)} />
       ) : (
-        <Inicio onLogout={() => setMe(null)} />
+        <Inicio />
       )}
+      </Fragment>
       {/* Cargar has its own save bar where the nav would sit. */}
       {!(path === "/cargar" || edit) && <Nav path={path} />}
       <Flash />
