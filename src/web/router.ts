@@ -1,7 +1,11 @@
 // Tiny history router: the Worker's SPA fallback serves index.html for any non-/api path, so real URLs work on reload.
 import { useEffect, useState } from "preact/hooks";
 
+/** True once the app has pushed a screen of its own, so history.back() stays inside the app. */
+export let inAppHistory = false;
+
 export function navigate(path: string, state?: unknown) {
+  inAppHistory = true;
   history.pushState(state ?? null, "", path);
   scrollTo(0, 0); // a new screen starts at the top, not at the previous screen's scroll
   dispatchEvent(new PopStateEvent("popstate"));
@@ -25,3 +29,6 @@ export function onLinkClick(e: MouseEvent) {
   e.preventDefault();
   navigate(a.pathname + a.search);
 }
+
+/** A short "Guardado"-style message shown by App, which survives the screen change that usually follows. */
+export const flash = (text: string) => dispatchEvent(new CustomEvent("flash", { detail: text }));

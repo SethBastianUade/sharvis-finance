@@ -1,0 +1,40 @@
+import { describe, expect, it } from "vitest";
+import { defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../src/shared/entry.ts";
+
+const rows: RecentRow[] = [
+  { id: 1, kind: "gasto", accountId: 10, conceptId: 100 },
+  { id: 2, kind: "gasto", accountId: 10, conceptId: 200 },
+  { id: 3, kind: "gasto", accountId: 11, conceptId: 200 },
+  { id: 4, kind: "ingreso", accountId: 12, conceptId: 300 },
+  { id: 5, kind: "gasto", accountId: 10, conceptId: 100 },
+  { id: 6, kind: "transfer", accountId: 12, conceptId: null },
+];
+
+describe("entry defaults", () => {
+  it("future dates default to previsto", () => {
+    expect(defaultStatus("2026-12-08", "2026-12-07")).toBe("previsto");
+    expect(defaultStatus("2026-12-07", "2026-12-07")).toBe("real");
+    expect(defaultStatus("2026-12-01", "2026-12-07")).toBe("real");
+  });
+  it("ranks concepts by use, ties by recency, per kind", () => {
+    expect(topConcepts(rows, "gasto")).toEqual([100, 200]); // both used twice; 100 was used last (id 5)
+    expect(topConcepts(rows, "ingreso")).toEqual([300]);
+    expect(topConcepts(rows, "transfer")).toEqual([]);
+    expect(topConcepts(rows, "gasto", 1)).toEqual([100]);
+  });
+  it("picks the most recently created matching row", () => {
+    expect(lastRow(rows, (r) => r.kind === "gasto")?.accountId).toBe(10);
+    expect(lastRow(rows, (r) => r.kind === "gasto" && r.accountId === 11)?.conceptId).toBe(200);
+    expect(lastRow(rows, (r) => r.kind === "ajuste")).toBeUndefined();
+  });
+  it("previews installments", () => {
+    expect(installmentPreview(6, 12_000_000, "2026-12-11")).toBe("6 × $ 20.000 · 1.ª vence 11/12");
+    expect(installmentPreview(1, 350_000, "2027-01-08")).toBe("Vence 08/01");
+    expect(installmentPreview(3, null, "2027-01-08")).toBe("3 cuotas · 1.ª vence 08/01");
+  });
+  it("shows whole percentages as %", () => {
+    expect(shareForEdit(1_000_000, 500_000)).toEqual({ mode: "pct", value: 50 });
+    expect(shareForEdit(1_000_100, 330_033)).toEqual({ mode: "pct", value: 33 });
+    expect(shareForEdit(1_000_000, 123_456)).toEqual({ mode: "amount", value: 123_456 });
+  });
+});

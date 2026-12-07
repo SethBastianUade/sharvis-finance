@@ -57,7 +57,28 @@ function App() {
       ) : (
         <Inicio onLogout={() => setMe(null)} />
       )}
-      <Nav path={path} />
+      {/* Cargar has its own save bar where the nav would sit. */}
+      {!(path === "/cargar" || edit) && <Nav path={path} />}
+      <Flash />
+    </div>
+  );
+}
+
+function Flash() {
+  const [text, setText] = useState("");
+  useEffect(() => {
+    const on = (e: Event) => setText((e as CustomEvent<string>).detail);
+    addEventListener("flash", on);
+    return () => removeEventListener("flash", on);
+  }, []);
+  useEffect(() => {
+    if (!text) return;
+    const t = setTimeout(() => setText(""), 2500);
+    return () => clearTimeout(t);
+  }, [text]);
+  return (
+    <div class="toast-wrap" role="status" aria-live="polite">
+      {text && <div class="toast"><span class="grow">{text}</span></div>}
     </div>
   );
 }
