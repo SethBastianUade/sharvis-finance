@@ -7,6 +7,7 @@ import { api, errText, type Account, type Currency, type Investments, type InvPo
 import { Sheet } from "../components/Sheet";
 import { Loading, Sk, SkFigure, SkList } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { Explain } from "../components/SpendHelp";
 
 const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["accion", "Acción", "Acciones"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
 const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`);
@@ -62,14 +63,14 @@ export function Inversiones() {
         <>
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Total invertido</span>
-            <strong class="figure">{formatMoney(inv.totalCents)}</strong>
+            <strong class="figure">{formatMoney(inv.totalCents, "ARS", true)}</strong>
             <p class="muted" style={{ margin: "6px 0 0" }}>
               {inv.totalUsdCents !== null && inv.mep ? (
                 <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD")}</span> al MEP <span class="num">{formatPrice(inv.mep.priceE6)}</span></>
               ) : "Sin cotización del dólar MEP todavía"}
             </p>
             <div class="day-head" style={{ alignItems: "center" }}>
-              <span class="muted">{inv.checkedAt ? `Precios: ${when(inv.checkedAt)}` : "Precios sin actualizar"}</span>
+              <span class="muted">{inv.checkedAt ? `Precios al ${when(inv.checkedAt)}` : "Precios sin actualizar"}</span>
               <button class="link" style={{ paddingRight: 0 }} onClick={refresh} disabled={busy}>{busy ? "Actualizando…" : "Actualizar precios"}</button>
             </div>
             {inv.error && <p class="error">No se pudo actualizar todo ({inv.error}). Quedan los últimos precios, con su fecha.</p>}
@@ -77,7 +78,7 @@ export function Inversiones() {
           </section>
 
           {inv.positions.length === 0 && (
-            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones. Agregá CEDEARs, acciones, letras, bonos, cripto u otras, en la cuenta del broker o la billetera donde están.</p>
+            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones: CEDEARs, acciones, letras, bonos o cripto.</p>
           )}
 
           {TYPES.map(([type, , label]) => {
@@ -88,9 +89,9 @@ export function Inversiones() {
               <section class="card" key={type}>
                 <div class="day-head">
                   <h2>{label}</h2>
-                  <span class="money">{formatMoney(total)}</span>
+                  <span class="money">{formatMoney(total, "ARS", true)}</span>
                 </div>
-                <ul class="list">{list.map((p) => <PositionRow key={p.id} p={p} onOpen={() => setOpen(p)} />)}</ul>
+                <ul class="list">{list.map((p) => <PositionRow key={p.id} p={p} onOpen={() => setOpen(p)} checkedDay={inv.checkedAt?.slice(0, 10)} />)}</ul>
               </section>
             );
           })}
@@ -98,18 +99,18 @@ export function Inversiones() {
           {inv.accounts.length > 0 && (
             <section class="card">
               <h2>Efectivo en las cuentas</h2>
-              <p class="muted" style={{ margin: "-4px 0 8px" }}>Lo que quedó sin invertir: lo que entró menos lo que pagaste por las inversiones cargadas "desde una cuenta".</p>
+              <p class="muted" style={{ margin: "-4px 0 8px" }}>Lo que quedó sin invertir.</p>
               <ul class="list">
                 {inv.accounts.map((a) => (
                   <li key={a.id} class="item" style={{ cursor: "default" }}>
-                    <span class="grow"><span class="title">{a.name}</span><span class="sub">total <span class="num">{formatMoney(a.totalCents)}</span></span></span>
-                    <span class={`money ${a.cashCents < 0 ? "neg" : ""}`}>{formatMoney(a.cashCents)}</span>
+                    <span class="grow"><span class="title">{a.name}</span><span class="sub">total <span class="num">{formatMoney(a.totalCents, "ARS", true)}</span></span></span>
+                    <span class={`money ${a.cashCents < 0 ? "neg" : ""}`}>{formatMoney(a.cashCents, "ARS", true)}</span>
                   </li>
                 ))}
               </ul>
             </section>
           )}
-          <p class="muted" style={{ marginTop: 18 }}>Fuentes: {inv.sources}. Se actualizan todos los días y con el botón.</p>
+          <Explain title="¿De dónde salen los precios?">Fuentes: {inv.sources}. Se actualizan todos los días y con "Actualizar precios". El efectivo de cada cuenta es lo que entró menos lo que pagaste por las inversiones cargadas "desde una cuenta".</Explain>
         </>
       )}
       {open && inv && (
@@ -124,7 +125,8 @@ export function Inversiones() {
   );
 }
 
-function PositionRow({ p, onOpen }: { p: InvPosition; onOpen: () => void }) {
+/** The row repeats the price date only when it is older than the screen's "Precios al …" day. */
+function PositionRow({ p, onOpen, checkedDay }: { p: InvPosition; onOpen: () => void; checkedDay?: string }) {
   return (
     <li>
       <button class="item" onClick={onOpen}>
@@ -136,14 +138,14 @@ function PositionRow({ p, onOpen }: { p: InvPosition; onOpen: () => void }) {
           </span>
           <span class="sub"><span class="num">{formatQuantity(p.quantityE8)}</span>{vn(p.type) ? " VN" : ""} · {p.accountName}</span>
           <span class="sub">
-            {p.priceE6 !== null && <><span class="num">{formatPrice(p.priceE6, p.currency)}</span>{per(p)}{p.priceAsOf ? ` · ${when(p.priceAsOf)}` : ""}</>}
+            {p.priceE6 !== null && <><span class="num">{formatPrice(p.priceE6, p.currency)}</span>{per(p)}{p.priceAsOf && p.priceAsOf.slice(0, 10) !== checkedDay ? ` · ${when(p.priceAsOf)}` : ""}</>}
             {p.refBp !== null && <> · <span class={`num ${signClass(p.refBp)}`}>{pct(p.refBp)}</span> desde ref.</>}
           </span>
         </span>
         <span style={{ textAlign: "right" }}>
-          <span class="money" style={{ display: "block", fontSize: "var(--fs-stat)" }}>{p.valueCents === null ? "—" : formatMoney(p.valueCents)}</span>
+          <span class="money" style={{ display: "block", fontSize: "var(--fs-stat)" }}>{p.valueCents === null ? "—" : formatMoney(p.valueCents, "ARS", true)}</span>
           {p.resultCents !== null && (
-            <span class="sub num"><span class={signClass(p.resultCents)}>{formatMoney(p.resultCents)} · {pct(p.resultBp)}</span></span>
+            <span class="sub num"><span class={signClass(p.resultCents)}>{formatMoney(p.resultCents, "ARS", true)} · {pct(p.resultBp)}</span></span>
           )}
         </span>
       </button>

@@ -5,7 +5,8 @@ import { formatMoney, parseMoney } from "../../shared/money";
 import { api, errText, type Balances } from "../api";
 import { Sheet } from "../components/Sheet";
 import { navigate } from "../router";
-import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
+import { Loading, Sk, SkExplain, SkFigure, SkList, SkTotals } from "../components/Skeleton";
+import { Explain } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 import { NewAccountSheet } from "../components/NewAccount";
 
@@ -74,7 +75,7 @@ export function Cuentas() {
           <section style={{ marginTop: 18 }}>
             <SkFigure />
             <SkTotals n={2} />
-            <p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="60%" /></p>
+            <SkExplain />
           </section>
           <section class="card">
             <div class="day-head"><h2><Sk w={110} /></h2><span class="money"><Sk w={90} /></span></div>
@@ -91,7 +92,7 @@ export function Cuentas() {
               <div><span class="sub">Tarjetas a pagar</span><strong class="debt">{formatMoney(b.cardsPendingCents, "ARS", true)}</strong></div>
               <div><span class="sub">Te queda después</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : "pos"}>{formatMoney(b.availableAfterCardsCents, "ARS", true)}</strong></div>
             </div>
-            <p class="muted" style={{ margin: "8px 0 0" }}>Las tarjetas se pagan con la plata del total; al pagar un resumen elegís de qué cuenta sale.</p>
+            <Explain title="¿Cómo se pagan las tarjetas?">Con la plata del total: al pagar un resumen elegís de qué cuenta sale. "Te queda después" es el total menos lo que debés de tarjetas.</Explain>
           </section>
 
           {/* A new user has only the template's Efectivo: offer adding accounts right here, not in Ajustes. */}

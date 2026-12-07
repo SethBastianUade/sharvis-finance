@@ -80,10 +80,16 @@ export const SkDays = ({ days = 2, rows = 3 }: { days?: number; rows?: number })
   </>
 );
 
-/** The projection chart's box (same 360:160 viewBox), with its intro line. */
+/** The projection chart's box (same 360:164 viewBox), with its one-line verdict and the "¿Cómo se calcula?" row. */
 export const SkChart = () => (
   <>
-    <p class="muted" style={{ marginTop: 0 }}><Sk w="100%" /> <Sk w="100%" /> <Sk w="55%" /></p>
+    <p class="muted" style={{ marginTop: 0 }}><Sk w="60%" /></p>
     <div class="sk sk-box" style={{ aspectRatio: "360 / 164" }} />
+    <SkExplain />
   </>
+);
+
+/** Placeholder for a collapsed Explain row. */
+export const SkExplain = () => (
+  <div class="spend-help" style={{ minHeight: "var(--tap)", display: "flex", alignItems: "center" }}><Sk w="35%" /></div>
 );

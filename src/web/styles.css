@@ -315,3 +315,5 @@ details.more > summary { color: var(--ink); }
 .steps > li.done .step-mark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .step-acct { display: flex; justify-content: space-between; align-items: center; min-height: var(--tap); border-bottom: 1px solid var(--line); }
 .step-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+details.settings > summary h2 { flex: 1; }
+.settings-status { color: var(--muted); font-size: var(--fs-small); margin-right: 12px; font-variant-numeric: tabular-nums; }

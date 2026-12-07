@@ -8,7 +8,7 @@ import { navigate } from "../router";
 import { RealChip, RealTag, useRealView } from "../real";
 import { MonthNav } from "../components/MonthNav";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
-import { SpendHelp } from "../components/SpendHelp";
+import { Explain, SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -78,11 +78,11 @@ export function Gastos() {
             </div>
             <SpendHelp />
             {k.consumoRealChangeBp !== null && (
-              <p class="muted" style={{ margin: "4px 0 0" }}>
-                Descontando la inflación{k.cpi ? ` (${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? ", esperada" : ""})` : ""} consumiste{" "}
+              <Explain title="Descontando la inflación">
+                Con la inflación del mes{k.cpi ? ` (${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? ", esperada" : ""})` : ""} consumiste{" "}
                 <strong class={k.consumoRealChangeBp > 0 ? "neg" : "pos"}>{(Math.abs(k.consumoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.consumoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
                 que el mes anterior.
-              </p>
+              </Explain>
             )}
           </section>
 

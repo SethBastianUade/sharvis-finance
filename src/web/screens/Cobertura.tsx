@@ -2,7 +2,8 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Runway } from "../api";
-import { Loading, Sk, SkFigure } from "../components/Skeleton";
+import { Loading, Sk, SkExplain, SkFigure } from "../components/Skeleton";
+import { Explain } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -33,7 +34,8 @@ export function Cobertura() {
         <Loading>
           <section style={{ marginTop: 18 }}>
             <SkFigure />
-            <p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="40%" /></p>
+            <p class="muted" style={{ margin: "4px 0 0" }}><Sk w="85%" /></p>
+            <SkExplain />
           </section>
           <section class="card"><h2><Sk w="45%" /></h2><strong class="figure"><Sk w="40%" /></strong><p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="50%" /></p></section>
         </Loading>
@@ -43,12 +45,13 @@ export function Cobertura() {
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Te alcanza hasta</span>
             <strong class={`figure ${r.runsOutMonth ? "neg" : ""}`}>{runsOutText(r)}</strong>
-            <p class="muted" style={{ margin: "8px 0 0" }}>
+            <p class="muted" style={{ margin: "4px 0 0" }}>Con lo que cobrás y tu gasto esencial.</p>
+            <Explain>
               Arranca del Disponible de hoy (<span class="num">{formatMoney(r.disponibleCents)}</span>), suma cada mes los ingresos previstos
               {r.inflationAdjust === "ingresos" || r.inflationAdjust === "ambos" ? " (ajustados por inflación, según Ajustes)" : ""} y resta tu nivel de gasto
               esencial y las cuotas de tarjeta ya comprometidas de compras no esenciales. Las cuotas de esenciales ya están dentro del nivel. Se cuenta por mes:
               el mes actual pesa entero.
-            </p>
+            </Explain>
           </section>
 
           <section class="card">
@@ -57,17 +60,17 @@ export function Cobertura() {
             <p class="muted" style={{ margin: "8px 0 0" }}>
               {r.coverageMonths === null
                 ? "No tenés gastos esenciales en los últimos meses cerrados, así que el Disponible no se consume."
-                : <>Disponible ÷ nivel esencial: te cubre hasta el <strong>{day(r.coverageDate!)}</strong>, sin ingresos ni cuotas.</>}
+                : <>Te cubre hasta el <strong>{day(r.coverageDate!)}</strong>, sin ingresos ni cuotas.</>}
             </p>
           </section>
 
           <section class="card">
             <h2>Nivel esencial</h2>
             <strong class="figure">{formatMoney(r.levelCents)}<span class="sub" style={{ display: "inline" }}> / mes</span></strong>
-            <p class="muted" style={{ margin: "8px 0 0" }}>
+            <Explain title="¿De dónde sale?">
               Promedio de lo pagado en grupos esenciales en {r.closedMonths.map(long).join(", ")}, por fecha de pago (las compras con tarjeta cuentan en su grupo, el mes
               en que vence el resumen) y por el total pagado.
-            </p>
+            </Explain>
           </section>
 
           <section class="card">

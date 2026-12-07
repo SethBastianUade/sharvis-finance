@@ -1,11 +1,12 @@
 // Proyección: each of the next 12 months on its own (what is left that month, not carried over), with the numbers behind it.
 import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
-import { api, errText, type Projection, type Runway } from "../api";
+import { api, errText, type Projection, type Runway as RunwayData } from "../api";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealChip, RealTag, useRealView } from "../real";
 import { Loading, Sk, SkChart, SkList } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { Explain } from "../components/SpendHelp";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -29,12 +30,9 @@ export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; pi
   return (
     <>
       <p class="muted" style={{ marginTop: 0 }}>
-        Lo que te queda cada mes por separado: entra menos sale, con las tarjetas que vencen ese mes.{" "}
-        {p.inflationAdjust && p.inflationAdjust !== "none" ? `${ADJUSTED[p.inflationAdjust]} ajustados por inflación.` : "Sin ajustar los recurrentes por inflación."}{" "}
-        {real ? "En pesos de hoy." : "En pesos nominales."}{" "}
         {firstNeg ? <strong class="neg">En {long(firstNeg.month)} {firstNeg.month.slice(0, 4)} sale más de lo que entra.</strong> : "Ningún mes da negativo."}
       </p>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras: lo que queda cada mes">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: "block" }} role="img" aria-label="Gráfico de barras: lo que queda cada mes">
         <defs>
           <linearGradient id="barpos" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stop-color="#a9bde6" />
@@ -54,7 +52,37 @@ export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; pi
           );
         })}
       </svg>
+      <Explain>
+        Cada barra es lo que te queda ese mes por separado: entra menos sale, con las tarjetas que vencen ese mes.{" "}
+        {p.inflationAdjust && p.inflationAdjust !== "none" ? `${ADJUSTED[p.inflationAdjust]} ajustados por inflación.` : "Sin ajustar los recurrentes por inflación."}{" "}
+        {real ? "En pesos de hoy." : "En pesos nominales."}
+      </Explain>
     </>
+  );
+}
+
+function RunwaySkeleton() {
+  return (
+    <section style={{ marginTop: 18 }}>
+      <span class="eyebrow"><Sk w="40%" /></span>
+      <strong class="figure"><Sk w="55%" /></strong>
+      <p class="muted" style={{ margin: "4px 0 0" }}><Sk w="70%" /></p>
+    </section>
+  );
+}
+
+/** The runway up top: the question people come here to answer. */
+function Runway({ r }: { r: RunwayData | null | false }) {
+  if (r === false) return null; // runway failed: the projection still stands on its own
+  if (!r) return <Loading><RunwaySkeleton /></Loading>;
+  return (
+    <section style={{ marginTop: 18 }}>
+      <span class="eyebrow">Te alcanza hasta</span>
+      <strong class={`figure ${r.runsOutMonth ? "neg" : ""}`}>{runsOutText(r)}</strong>
+      <p class="muted" style={{ margin: "4px 0 0" }}>
+        Sin cobrar: {coverageText(r)}. <a href="/cobertura" class="link" style={{ padding: 0 }}>Cobertura →</a>
+      </p>
+    </section>
   );
 }
 
@@ -64,9 +92,9 @@ export function Proyeccion() {
   const p = raw && convProjection(raw, v.c);
   const [error, setError] = useState("");
   const [open, setOpen] = useState<string | null>(new URLSearchParams(location.search).get("month"));
-  const [r, setR] = useState<Runway | null>(null);
+  const [r, setR] = useState<RunwayData | null | false>(null);
   useEffect(() => void api<Projection>("/projection?months=12").then(setP, (e) => setError(errText(e))), []);
-  useEffect(() => void api<Runway>("/runway").then(setR, () => {}), []);
+  useEffect(() => void api<RunwayData>("/runway").then(setR, () => setR(false)), []);
 
   return (
     <main class="screen">
@@ -80,21 +108,17 @@ export function Proyeccion() {
       {error && <LoadError msg={error} />}
       {!p && !error && (
         <Loading>
-          <section style={{ marginTop: 18 }}><SkChart /><p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="60%" /></p></section>
+          <RunwaySkeleton />
+          <section style={{ marginTop: 18 }}><SkChart /></section>
           <SkList n={6} style={{ marginTop: 18 }} />
         </Loading>
       )}
       {p && (
         <>
+          <Runway r={r} />
           <section style={{ marginTop: 18 }}>
             <RealTag months={p.months.map((m) => m.month)} />
             <ProjectionChart p={p} real={v.on} picked={open} onPick={(m) => setOpen((o) => (o === m ? null : m))} />
-            {r && (
-              <p class="muted" style={{ margin: "8px 0 0" }}>
-                Con lo que cobrás y tus gastos esenciales te alcanza hasta <strong>{runsOutText(r)}</strong>; sin cobrar, {coverageText(r)}.{" "}
-                <a href="/cobertura" class="link" style={{ padding: 0 }}>Cobertura →</a>
-              </p>
-            )}
           </section>
           <ul class="list" style={{ marginTop: 18 }}>
             {p.months.map((m) => {

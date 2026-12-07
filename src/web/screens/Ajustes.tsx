@@ -4,6 +4,7 @@ import { REAL_HELP, RealToggle } from "../real";
 import { Sheet } from "../components/Sheet";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 import { Loading, SkBars, SkList } from "../components/Skeleton";
+import { Explain } from "../components/SpendHelp";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
@@ -45,7 +46,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
       <h1>Ajustes</h1>
       {error && <p class="error" role="alert">{error}</p>}
 
-      <Section title="Cuentas y tarjetas" open={!!preBucket} onAdd={() => setOpen("account:new")}>
+      <Section title="Cuentas y tarjetas" status={loaded ? String(accounts.length) : undefined} open={!!preBucket} onAdd={() => setOpen("account:new")}>
         {open === "account:new" && (
           <AccountForm
             accounts={accounts}
@@ -81,7 +82,8 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
         {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       </Section>
 
-      <Section title="Grupos" onAdd={() => setOpen("group:new")}>
+      <Section title="Grupos" status={loaded ? String(groups.length) : undefined} onAdd={() => setOpen("group:new")}>
+        <p class="muted" style={{ margin: "0 0 4px" }}>Agrupan conceptos para ver en qué gastás.</p>
         {open === "group:new" && <GroupForm onCancel={() => setOpen(null)} onSave={(b) => save("/groups", undefined, b)} />}
         <ul class="list">
           {groups.map((g) =>
@@ -100,7 +102,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
         {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       </Section>
 
-      <Section title="Conceptos" onAdd={() => setOpen("concept:new")}>
+      <Section title="Conceptos" status={loaded ? String(concepts.length) : undefined} onAdd={() => setOpen("concept:new")}>
         {open === "concept:new" && <ConceptForm groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", undefined, b)} />}
         <ul class="list">
           {concepts.map((c) =>
@@ -202,10 +204,11 @@ function PasswordSheet({ email, onClose, onDone }: { email: string; onClose: () 
 }
 
 /** Collapsible settings group: native <details>, closed unless `open` (only read on first render). */
-function Section({ title, onAdd, open, children }: { title: string; onAdd?: () => void; open?: boolean; children: preact.ComponentChildren }) {
+/** `status` is the one-word summary shown while the section is collapsed ("4", "Solo gastos"). */
+function Section({ title, status, onAdd, open, children }: { title: string; status?: string; onAdd?: () => void; open?: boolean; children: preact.ComponentChildren }) {
   return (
     <details class="settings" open={open}>
-      <summary><h2>{title}</h2></summary>
+      <summary><h2>{title}</h2>{status && <span class="settings-status">{status}</span>}</summary>
       {onAdd && (
         <div class="settings-add">
           <button class="link" onClick={onAdd}>+ Agregar</button>
@@ -433,6 +436,7 @@ function Inflation() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [adjust, setAdjust] = useState<InflationAdjust | null>(null);
   useEffect(() => void api<InflationState>("/inflation").then(setSt, (e) => setError(errText(e))), []);
 
   async function run(init: { method: string; body?: object }, path = "/inflation") {
@@ -454,10 +458,10 @@ function Inflation() {
   const checked = st?.checkedAt ? new Date(st.checkedAt).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" }) : "nunca";
 
   return (
-    <Section title="Inflación" open={new URLSearchParams(location.search).get("seccion") === "inflacion"} onAdd={() => setAdding(true)}>
+    <Section title="Inflación" status={ADJUST.find((o) => o.value === adjust)?.status} open={new URLSearchParams(location.search).get("seccion") === "inflacion"} onAdd={() => setAdding(true)}>
       <div class="card" style={{ marginTop: 0 }}>
         <RealToggle />
-        <AdjustPicker />
+        <AdjustPicker onMode={setAdjust} />
         <p class="muted">Fuente: {st?.source ?? "…"}. Última consulta: {checked}</p>
         {st?.error && <p class="error" role="alert">La última actualización falló ({st.error}); se mantienen los datos anteriores.</p>}
         {error && <p class="error" role="alert">{error}</p>}
@@ -484,16 +488,17 @@ function Inflation() {
   );
 }
 
-const ADJUST: { value: InflationAdjust; label: string }[] = [
-  { value: "none", label: "Ninguno" },
-  { value: "gastos", label: "Solo gastos" },
-  { value: "ingresos", label: "Solo ingresos" },
-  { value: "ambos", label: "Ambos" },
+const ADJUST: { value: InflationAdjust; label: string; status: string }[] = [
+  { value: "none", label: "Ninguno", status: "Sin ajuste" },
+  { value: "gastos", label: "Solo gastos", status: "Solo gastos" },
+  { value: "ingresos", label: "Solo ingresos", status: "Solo ingresos" },
+  { value: "ambos", label: "Ambos", status: "Gastos e ingresos" },
 ];
 
 /** Per-user: which future recurring amounts follow inflation in Inicio, Proyección and Agenda. */
-function AdjustPicker() {
-  const [mode, setMode] = useState<InflationAdjust | null>(null);
+function AdjustPicker({ onMode }: { onMode: (m: InflationAdjust) => void }) {
+  const [mode, setModeState] = useState<InflationAdjust | null>(null);
+  const setMode = (m: InflationAdjust | null) => (setModeState(m), m && onMode(m));
   const [error, setError] = useState("");
   useEffect(() => void api<{ inflationAdjust: InflationAdjust }>("/settings").then((s) => setMode(s.inflationAdjust), (e) => setError(errText(e))), []);
   async function pick(v: InflationAdjust) {
@@ -517,8 +522,7 @@ function AdjustPicker() {
           </button>
         ))}
       </div>
-      <p class="muted" style={{ margin: 0 }}>Ajusta los recurrentes futuros por la inflación (IPC real o REM). Cuotas y previstos puntuales no cambian.</p>
-      <p class="muted" style={{ margin: 0 }}>{REAL_HELP}</p>
+      <Explain title="¿Qué cambia?">Ajusta los recurrentes futuros por la inflación (IPC real o REM). Cuotas y previstos puntuales no cambian. {REAL_HELP}</Explain>
       {error && <p class="error" role="alert">{error}</p>}
     </div>
   );
