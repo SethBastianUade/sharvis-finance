@@ -1,5 +1,5 @@
 // Refreshes the global price cache from keyless public APIs. Used by the daily cron and "Actualizar precios".
-// At most 5 subrequests per run (bulk endpoints), far under the free plan's 50.
+// At most 6 subrequests per run (bulk endpoints), far under the free plan's 50.
 import { eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { coingeckoId, CRYPTO_TICKERS, MEP_KEY, parseCoinGecko, parseData912, parseDolarApi, sourceFor } from "../shared/investments";
@@ -8,9 +8,10 @@ import { appState, positions, prices, type POSITION_TYPES } from "./db/schema";
 
 type Db = DrizzleD1Database<typeof schema>;
 
-export const PRICE_SOURCES = "data912.com (CEDEARs, letras y bonos), CoinGecko (cripto en USD), dolarapi.com (dólar MEP)";
+export const PRICE_SOURCES = "data912.com (CEDEARs, acciones, letras y bonos), CoinGecko (cripto en USD), dolarapi.com (dólar MEP)";
 const URLS = {
   data912_cedears: "https://data912.com/live/arg_cedears",
+  data912_stocks: "https://data912.com/live/arg_stocks",
   data912_notes: "https://data912.com/live/arg_notes",
   data912_bonds: "https://data912.com/live/arg_bonds",
   coingecko: (ids: string[]) => `https://api.coingecko.com/api/v3/simple/price?ids=${ids.map(encodeURIComponent).join(",")}&vs_currencies=usd`,
@@ -37,7 +38,7 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
   const jobs: Promise<Row[]>[] = [
     getJson(URLS.dolarapi).then((j) => [{ ...MEP_KEY, priceE6: parseDolarApi(j).e6, currency: "ARS" as const, fetchedAt: now }]),
   ];
-  for (const src of ["data912_cedears", "data912_notes", "data912_bonds"] as const) {
+  for (const src of ["data912_cedears", "data912_stocks", "data912_notes", "data912_bonds"] as const) {
     const tickers = want(src);
     if (tickers.size)
       jobs.push(getJson(URLS[src]).then((j) => [...parseData912(j)].filter(([t]) => tickers.has(t)).map(([ticker, priceE6]) => ({ source: src, ticker, priceE6, currency: "ARS" as const, fetchedAt: now }))));
@@ -77,8 +78,8 @@ const LIST_TTL = 6 * 3600;
  */
 export async function instrumentList(type: (typeof POSITION_TYPES)[number]): Promise<string[]> {
   if (type === "cripto") return CRYPTO_TICKERS;
-  const src = type === "cedear" ? "data912_cedears" : type === "letra" ? "data912_notes" : type === "bono" ? "data912_bonds" : null;
-  if (!src) return [];
+  const src = sourceFor(type);
+  if (!src || src === "coingecko") return [];
   const key = new Request(`https://sharvis.internal/instruments/${src}`);
   const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
   const hit = await cache?.match(key);

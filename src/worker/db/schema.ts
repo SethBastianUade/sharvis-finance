@@ -266,7 +266,7 @@ export const userSettings = sqliteTable(
   ],
 );
 
-export const POSITION_TYPES = ["cedear", "letra", "bono", "cripto", "otro"] as const;
+export const POSITION_TYPES = ["cedear", "accion", "letra", "bono", "cripto", "otro"] as const;
 export const PRICE_MODES = ["auto", "manual"] as const;
 
 /**
@@ -298,7 +298,7 @@ export const positions = sqliteTable(
   },
   (t) => [
     index("positions_user_idx").on(t.userId),
-    check("positions_type", sql`${t.type} IN ('cedear', 'letra', 'bono', 'cripto', 'otro')`),
+    check("positions_type", sql`${t.type} IN ('cedear', 'accion', 'letra', 'bono', 'cripto', 'otro')`),
     check("positions_price_mode", sql`${t.priceMode} IN ('auto', 'manual')`),
     check("positions_quantity", sql`${t.quantityE8} > 0`),
     check("positions_prices", sql`${t.avgPriceE6} >= 0 AND (${t.refPriceE6} IS NULL OR ${t.refPriceE6} > 0)
@@ -311,7 +311,7 @@ export const positions = sqliteTable(
 export const prices = sqliteTable(
   "prices",
   {
-    source: text("source").notNull(), // data912_cedears | data912_notes | data912_bonds | coingecko | dolarapi
+    source: text("source").notNull(), // data912_cedears | data912_stocks | data912_notes | data912_bonds | coingecko | dolarapi
     ticker: text("ticker").notNull(), // symbol, CoinGecko id, or MEP
     priceE6: integer("price_e6").notNull(), // per unit × 1e6; the MEP in ARS per USD × 1e6
     currency: text("currency", { enum: CURRENCIES }).notNull(),

@@ -20,6 +20,7 @@ function fakeApis(down: string[] = []) {
     if (host === "api.coingecko.com" && !new Headers(init?.headers).get("user-agent")) return new Response("{}", { status: 403 });
     const body = host === "dolarapi.com" ? fixture("dolarapi-bolsa.json")
       : url.endsWith("arg_cedears") ? fixture("data912-cedears.json")
+      : url.endsWith("arg_stocks") ? fixture("data912-stocks.json")
       : url.endsWith("arg_notes") ? fixture("data912-notes.json")
       : url.endsWith("arg_bonds") ? fixture("data912-bonds.json")
       : fixture("coingecko.json");
@@ -36,6 +37,7 @@ describe("refreshPrices", () => {
     db.prepare("INSERT INTO accounts (id, user_id, name, kind, bucket) VALUES (1, 1, 'Broker', 'broker', 'invertido')").run();
     const add = db.prepare("INSERT INTO positions (user_id, account_id, type, ticker, currency, quantity_e8, avg_price_e6) VALUES (1, 1, ?, ?, ?, 100000000, 1000000)");
     add.run("cedear", "AAPL", "ARS");
+    add.run("accion", "GGAL", "ARS");
     add.run("letra", "S29E7", "ARS");
     add.run("bono", "AE38", "ARS");
     add.run("cripto", "BTC", "USD");
@@ -50,6 +52,7 @@ describe("refreshPrices", () => {
       { source: "data912_bonds", ticker: "AE38", p: 110_750e6 },
       { source: "data912_cedears", ticker: "AAPL", p: 30_400e6 }, // only held tickers are stored
       { source: "data912_notes", ticker: "S29E7", p: 107.8e6 },
+      { source: "data912_stocks", ticker: "GGAL", p: 4_862.5e6 },
       { source: "dolarapi", ticker: "MEP", p: 1_659.4e6 },
     ]);
   });
@@ -62,7 +65,7 @@ describe("refreshPrices", () => {
     const r = await refreshPrices(d);
     expect(r.ok).toBe(false);
     expect(r.error).toContain("data912.com respondió 503");
-    expect(priceRows()).toHaveLength(5);
+    expect(priceRows()).toHaveLength(6);
     expect(db.prepare("SELECT value FROM app_state WHERE key = 'prices_error'").get()).toEqual({ value: r.error });
   });
 });

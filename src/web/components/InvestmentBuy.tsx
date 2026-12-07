@@ -9,7 +9,7 @@ import { formatMoney } from "../../shared/money";
 import { api, errText, type Account } from "../api";
 import { Sheet } from "./Sheet";
 
-const TYPES: [PositionType, string][] = [["cedear", "CEDEAR"], ["bono", "Bono"], ["letra", "Letra"], ["cripto", "Cripto"], ["otro", "Otro"]];
+const TYPES: [PositionType, string][] = [["cedear", "CEDEAR"], ["accion", "Acción"], ["bono", "Bono"], ["letra", "Letra"], ["cripto", "Cripto"], ["otro", "Otro"]];
 type Field = "ticker" | "cantidad" | "precio" | "origen";
 
 export function InvestmentBuy({ account, accounts, header, onDone }: { account: Account; accounts: Account[]; header: ComponentChildren; onDone: (text: string) => void }) {

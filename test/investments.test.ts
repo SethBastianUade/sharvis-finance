@@ -86,6 +86,13 @@ describe("valuation", () => {
     expect(sourceFor("bono")).toBe("data912_bonds");
   });
 
+  it("prices acciones per unit in pesos, from data912 arg_stocks", () => {
+    const stocks = new Map([[priceKey("data912_stocks", "GGAL"), { priceE6: 4_862.5e6, fetchedAt: "2026-12-07T13:00:00Z" }]]);
+    const v = value(pos({ type: "accion", ticker: "GGAL", quantityE8: 10 * 1e8, avgPriceE6: 4_500e6 }), stocks, MEP);
+    expect([v.priceFrom, v.valueCents, v.costCents]).toEqual(["auto", 4_862_500, 4_500_000]);
+    expect(sourceFor("accion")).toBe("data912_stocks");
+  });
+
   it("converts USD crypto at the MEP, with fractional quantities", () => {
     const v = value(pos({ type: "cripto", ticker: "BTC", currency: "USD", quantityE8: 1_234_567, avgPriceE6: 40_000e6 }), cache, MEP);
     // 0,01234567 BTC × US$ 43.622 × 1.659,40 = $ 893.648,19…

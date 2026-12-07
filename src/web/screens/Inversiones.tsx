@@ -6,7 +6,7 @@ import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Currency, type Investments, type InvPosition, type PositionType } from "../api";
 import { Sheet } from "../components/Sheet";
 
-const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
+const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["accion", "Acción", "Acciones"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
 const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`);
 const when = (iso: string) =>
   new Date(iso).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "America/Argentina/Buenos_Aires" });
@@ -64,7 +64,7 @@ export function Inversiones() {
           </section>
 
           {inv.positions.length === 0 && (
-            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones. Agregá CEDEARs, letras, bonos, cripto u otras, en la cuenta del broker o la billetera donde están.</p>
+            <p class="muted" style={{ marginTop: 22 }}>Todavía no cargaste inversiones. Agregá CEDEARs, acciones, letras, bonos, cripto u otras, en la cuenta del broker o la billetera donde están.</p>
           )}
 
           {TYPES.map(([type, , label]) => {
@@ -227,7 +227,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
         <div class="row">
           <label class="field">
             <span>Ticker</span>
-            <input class="input" value={ticker} required maxLength={30} autocapitalize="characters" autocomplete="off" placeholder={type === "cripto" ? "BTC" : type === "letra" ? "S29E7" : type === "bono" ? "AE38" : "AAPL"} onInput={(e) => setTicker(e.currentTarget.value.toUpperCase())} />
+            <input class="input" value={ticker} required maxLength={30} autocapitalize="characters" autocomplete="off" placeholder={type === "cripto" ? "BTC" : type === "letra" ? "S29E7" : type === "bono" ? "AE38" : type === "accion" ? "GGAL" : "AAPL"} onInput={(e) => setTicker(e.currentTarget.value.toUpperCase())} />
           </label>
           <label class="field">
             <span>{vn(type) ? "Cantidad (VN)" : "Cantidad"}</span>

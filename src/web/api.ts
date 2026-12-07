@@ -192,7 +192,7 @@ export const unskip = (k: SkipRef) => api<{ deleted: number }>(`/agenda/skip?ser
 
 export const errText = (e: unknown) => (e instanceof ApiError ? e.error : "No se pudo conectar con el servidor");
 
-export type PositionType = "cedear" | "letra" | "bono" | "cripto" | "otro";
+export type PositionType = "cedear" | "accion" | "letra" | "bono" | "cripto" | "otro";
 export interface InvPosition {
   id: number; accountId: number; accountName: string; type: PositionType; ticker: string; currency: Currency;
   quantityE8: number; avgPriceE6: number; refPriceE6: number | null; refDate: string | null;
