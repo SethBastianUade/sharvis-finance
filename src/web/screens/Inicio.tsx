@@ -11,6 +11,8 @@ import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
 import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
+import { dismissed, FirstSteps } from "../components/FirstSteps";
+import { showFirstSteps } from "../../shared/onboarding";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -61,8 +63,9 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
   ];
 }
 
-export function Inicio() {
+export function Inicio({ userId }: { userId: number }) {
   const [month, setMonth] = useState<string | null>(lastMonth);
+  const [skipped, setSkipped] = useState(() => dismissed(userId));
   const [data, setData] = useState<Summary | null>(null);
   const [proj, setProj] = useState<Projection | null>(null);
   const [runway, setRunway] = useState<Runway | null>(null);
@@ -85,6 +88,15 @@ export function Inicio() {
   const cur = data?.month ?? month;
   const shift = (n: number) => cur && setMonth(addMonth(cur, n));
   const list = data ? kpis(data, runway, v.c, v.on) : [];
+  // A brand-new user gets the first steps instead of a carousel of zeros.
+  if (data && showFirstSteps(data.started, skipped)) {
+    return (
+      <main class="screen">
+        <div class="top"><h1>Inicio</h1></div>
+        <FirstSteps userId={userId} onSkip={() => setSkipped(true)} />
+      </main>
+    );
+  }
 
   return (
     <main class="screen">

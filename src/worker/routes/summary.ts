@@ -232,9 +232,12 @@ export const summaryRoutes = new Hono<AppEnv>()
     }
     const cpi = rateFor(month, ctx.inflation);
     bal = await withInvested(d, ctx.userId, ctx.accs, bal);
+    // Inicio's first steps show until the user records a gasto or ingreso.
+    const started = !!(await d.select({ id: m.id }).from(m).where(and(eq(m.userId, ctx.userId), inArray(m.kind, ["gasto", "ingreso"]))).limit(1).get());
     return c.json({
       month,
       today,
+      started,
       kpis: {
         disponibleCents: bal.byBucket.disponible,
         invertidoCents: bal.byBucket.invertido,

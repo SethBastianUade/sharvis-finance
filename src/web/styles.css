@@ -95,6 +95,7 @@ textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
   height: 52px; border: 0; border-radius: var(--r); padding: 0 20px; font-size: var(--fs-body); font-weight: 600; cursor: pointer;
   background: linear-gradient(180deg, var(--glow), var(--accent)); color: var(--on-accent); letter-spacing: -0.01em;
 }
+a.btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
 .btn.danger { background: transparent; color: var(--neg); border: 1px solid rgba(255, 122, 82, 0.4); }
@@ -296,3 +297,14 @@ details.more > summary { color: var(--ink); }
 
 .spend-help { margin-top: 4px; color: var(--muted); font-size: var(--fs-small); }
 .spend-help p { margin: 0 0 8px; line-height: 1.5; }
+
+/* Inicio's first steps for a new user */
+.steps { list-style: none; margin: 16px 0 8px; padding: 0; display: grid; gap: 20px; }
+.steps > li { display: flex; gap: 14px; align-items: flex-start; }
+.steps h3 { margin: 0; font-size: var(--fs-h2); font-weight: 600; }
+.steps .muted { margin: 4px 0 10px; }
+.steps .list { margin: 0 0 12px; }
+.step-mark { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; border: 1px solid var(--line-strong); color: var(--label); }
+.steps > li.done .step-mark { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.step-acct { display: flex; justify-content: space-between; align-items: center; min-height: var(--tap); border-bottom: 1px solid var(--line); }
+.step-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }

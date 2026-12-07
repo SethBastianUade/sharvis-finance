@@ -73,7 +73,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` |
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
-| `GET /summary?month=YYYY-MM[&accountId=]` | Indicadores de Inicio y resumen del mes (Consumiste, Pagás, Ingresos, grupos); con `accountId`, solo los movimientos de esa cuenta |
+| `GET /summary?month=YYYY-MM[&accountId=]` | Indicadores de Inicio y resumen del mes (Consumiste, Pagás, Ingresos, grupos); con `accountId`, solo los movimientos de esa cuenta. `started` es falso hasta el primer gasto o ingreso: mientras tanto Inicio muestra "Empezá en 3 pasos" (cuentas con su saldo de hoy como ajuste, tarjeta opcional, primer movimiento), que se puede saltar |
 | `GET /projection?months=12` | Lo que queda cada mes por separado (nominal): `{months:[{month, ingresosCents, egresosCents, cardDuesCents, netCents, negative}]}` |
 | `GET /runway` | "Te alcanza hasta": Disponible de hoy, nivel esencial, mes a mes a 24 meses (`months`), primer mes en negativo (`runsOutMonth`) y meses de cobertura sin cobrar (`coverageMonths`, `coverageDate`) |
 | `GET /balances` | Saldo de cada cuenta, deuda y próximo vencimiento de cada tarjeta, Disponible total, lo que falta pagar de tarjetas y lo que queda después |

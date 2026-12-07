@@ -19,6 +19,8 @@ export interface GroupTotal { groupId: number; name: string; essential: boolean;
 export interface Summary {
   month: string;
   today: string;
+  /** The user has recorded at least one gasto or ingreso; until then Inicio shows the first steps. */
+  started: boolean;
   kpis: {
     disponibleCents: number;
     invertidoCents: number;

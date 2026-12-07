@@ -7,6 +7,7 @@ import { Sheet } from "../components/Sheet";
 import { navigate } from "../router";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { NewAccountSheet } from "../components/NewAccount";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -20,6 +21,8 @@ export function Cuentas() {
   const [error, setError] = useState("");
   const [moving, setMoving] = useState(false);
   const [version, setVersion] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const added = () => (setAdding(false), setVersion((v) => v + 1));
   useEffect(() => void api<Balances>("/balances").then((r) => (setB(r), setError("")), (e) => setError(errText(e))), [version]);
 
   const accounts = (b?.accounts ?? []).filter((a) => a.kind !== "tarjeta");
@@ -51,9 +54,10 @@ export function Cuentas() {
         ) : (
           <section class="empty" style={{ marginTop: 24 }}>
             <p class="muted">{key === "invertido" ? "Todavía no cargaste cuentas de inversión (broker, plazo fijo, FCI)." : "Todavía no cargaste plata prestada a terceros."}</p>
-            <button class="btn" onClick={() => navigate(`/ajustes?nueva=cuenta&bucket=${key}`)}>Crear cuenta</button>
+            <button class="btn" onClick={() => setAdding(true)}>Agregar cuenta</button>
           </section>
         ))}
+        {adding && <NewAccountSheet bucket={key} onClose={() => setAdding(false)} onDone={added} />}
       </main>
     );
   }
@@ -89,6 +93,15 @@ export function Cuentas() {
             </div>
             <p class="muted" style={{ margin: "8px 0 0" }}>Las tarjetas se pagan con la plata del total; al pagar un resumen elegís de qué cuenta sale.</p>
           </section>
+
+          {/* A new user has only the template's Efectivo: offer adding accounts right here, not in Ajustes. */}
+          {accounts.length <= 1 && b.cards.length === 0 && (
+            <section class="card empty">
+              <h2>Agregá tus cuentas</h2>
+              <p class="muted" style={{ margin: 0 }}>Tu banco, tus billeteras y cuánta plata tenés hoy en cada una.</p>
+              <button class="btn" onClick={() => setAdding(true)}>Agregar cuenta</button>
+            </section>
+          )}
 
           {BUCKETS.map(([key, label]) => {
             const list = accounts.filter((a) => a.bucket === key);
@@ -137,6 +150,7 @@ export function Cuentas() {
         </>
       )}
 
+      {adding && <NewAccountSheet onClose={() => setAdding(false)} onDone={added} />}
       {moving && b && <MoveSheet accounts={accounts} onClose={() => setMoving(false)} onDone={() => (setMoving(false), setVersion((v) => v + 1))} />}
     </main>
   );

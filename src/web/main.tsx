@@ -59,7 +59,7 @@ function App() {
       ) : path === "/ajustes" ? (
         <Ajustes key={full} email={me.email} onLogout={() => setMe(null)} />
       ) : (
-        <Inicio />
+        <Inicio userId={me.id} />
       )}
       </Fragment>
       {/* Cargar has its own save bar where the nav would sit. */}
