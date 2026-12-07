@@ -69,7 +69,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /accounts/:id/statements?from=YYYY-MM&count=N` | Próximos resúmenes de una tarjeta: cierre y vencimiento por regla o corregidos (`overridden`) |
 | `PUT`, `DELETE /accounts/:id/statements/:month` | Corrige un resumen con las fechas reales, o lo vuelve a la regla; las cuotas se reacomodan |
 | `GET`, `POST /groups` · `PATCH /groups/:id` | Grupos de conceptos |
-| `GET`, `POST /concepts` · `PATCH /concepts/:id` | Conceptos (gasto, ingreso o reintegro) |
+| `GET`, `POST /concepts` · `PATCH /concepts/:id` | Conceptos (gasto, ingreso o reintegro), con `accountIds` (cuentas a las que se restringe; vacío = todas). Reemplazar `accountIds` reemplaza los vínculos; cada cuenta tiene que ser del usuario |
 | `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` |
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
@@ -84,7 +84,8 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o el pago de un resumen de tarjeta (`{type:"statement", accountId, dueDate, fromAccountId?, amountCents?, date?}`: sale de `fromAccountId`, por defecto la cuenta que paga la tarjeta; sin monto paga lo que falta) |
 | `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
 | `GET /investments` | Inversiones: posiciones valuadas (precio, valor en pesos, resultado contra el promedio en $ y %, contra la referencia en %), efectivo y total de cada cuenta de Invertido, total en pesos y en USD al MEP, MEP, última actualización y último error |
-| `POST /investments` | Agrega una posición (`type` cedear/letra/bono/cripto/otro, `ticker`, `quantityE8`, `avgPriceE6`, `priceMode`, `manualPriceE6?`, `refPriceE6?`, `refDate?`; precios × 10⁶) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia) o `{mode:"none"}` ("ya la tenía") |
+| `POST /investments` | Agrega una posición (`type` cedear/letra/bono/cripto/otro, `ticker`, `quantityE8`, `avgPriceE6`, `priceMode`, `manualPriceE6?`, `refPriceE6?`, `refDate?`; precios × 10⁶) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia), `{mode:"cash"}` (se paga con el efectivo de la cuenta de la inversión) o `{mode:"none"}` ("ya la tenía"). Si ya hay una posición del mismo tipo, ticker y moneda en esa cuenta, se suma a ella (200, `merged: true`) |
+| `GET /investments/instruments?type=` | Tickers que lista data912 para ese tipo (cripto: los conocidos de CoinGecko; otro: ninguno), para el buscador de Nuevo movimiento. Cacheado 6 h en la Cache API; si la fuente falla devuelve `tickers: []` y se escribe a mano |
 | `PATCH`, `DELETE /investments/:id` | Edita cantidad, precio promedio, modo de precio, precio manual o referencia; o borra la posición |
 | `POST /investments/refresh` | Actualiza la caché de precios ahora (como mucho una vez cada 30 s) y devuelve lo mismo que `GET /investments` |
 
@@ -172,6 +173,10 @@ Una carta del carrusel de Inicio y la pantalla `/cobertura` ([`src/shared/runway
 - **Con lo que cobrás (A):** saldo₀ = Disponible de hoy (real); cada mes, saldo += ingresos previstos (filas previstas + repeticiones virtuales, ajustadas por inflación si Ajustes lo dice; sin reintegros) − nivel esencial − cuotas de tarjeta ya comprometidas de compras **no** esenciales (las de esenciales ya están en el nivel). Se informa el primer mes con saldo < 0 en 24 meses, o "más de 24 meses".
 - **Sin cobrar (B):** Disponible ÷ nivel esencial, con un decimal, y la fecha equivalente (hoy + meses × 30,44 días). Con nivel 0: "sin límite".
 
+## Conceptos por cuenta
+
+Un concepto puede restringirse a algunas cuentas (Ajustes → Conceptos → Cuentas; tabla `concept_accounts`, migración `0011`, solo `CREATE TABLE`). En Nuevo movimiento cada cuenta ofrece **solo sus conceptos propios si tiene alguno** (Amex → "Gastos de tarjeta", sin UADE); una cuenta sin conceptos propios ofrece **los que no están restringidos a ninguna cuenta** (nunca los de otra). Regla pura en `conceptsForAccount` ([`src/shared/entry.ts`](src/shared/entry.ts)), con tests. Cambiar de cuenta descarta un concepto que la nueva no ofrece; si ofrece uno solo, queda elegido.
+
 ## Inversiones
 
 Pantalla `/inversiones` (desde la carta Invertido de Inicio y desde Cuentas → Invertido): total en pesos y en USD al MEP, posiciones agrupadas por tipo y el efectivo que quedó en cada cuenta. Lógica pura en [`src/shared/investments.ts`](src/shared/investments.ts).
@@ -203,6 +208,8 @@ Se actualiza en el mismo cron diario que la inflación y con "Actualizar precios
 - **Ya la tenía:** no se mueve plata (`booked_cents` NULL).
 
 Regla: **efectivo de una cuenta de Invertido = saldo de sus movimientos − Σ `booked_cents` de sus posiciones**, o sea lo que quedó sin invertir, y **la cuenta vale su efectivo + el valor de mercado de sus posiciones**. El bucket Invertido (Cuentas, la carta del carrusel, `/balances` y `/summary`) es la suma de eso. La transferencia suma al efectivo y el costo de la compra lo resta, así que la misma plata no se cuenta dos veces (`investedByAccount`, con tests). Una posición sin precio cuenta a su costo. Editar cantidad o precio promedio de una posición pagada "desde una cuenta" mueve la diferencia de costo entre el efectivo y la posición (comprar más usa el efectivo del broker; vender parte devuelve su costo); borrarla devuelve el costo al efectivo y la transferencia queda en Movimientos. Si el saldo del broker ya incluía tenencias cargadas como "Ya la tenía", corregilo con un ajuste en la cuenta.
+
+**Comprar desde Nuevo movimiento.** Un gasto en una cuenta de Invertido (ej. IOL) es una compra: tipo, instrumento (buscador con los tickers de data912, o a mano), cantidad, precio y con qué se paga. "Efectivo en IOL" no crea movimiento: el costo sale del efectivo de la cuenta (`booked_cents`), como cuando se suma a una posición pagada desde una cuenta; una cuenta de Disponible crea la transferencia y la compra en el mismo batch. Si la posición ya existe se suma: cantidad + cantidad, precio promedio ponderado por cantidad (`averagePrice`) y `booked_cents` + el costo nuevo (una compra "ya la tenía" no suma costo). "No es una compra" vuelve al gasto común (comisiones, impuestos). Las acciones locales no tienen tipo propio todavía: van como "otro" con precio manual.
 
 **Queda para después:** historial de compras y ventas por lote (hoy solo se edita cantidad y precio promedio), cambiar la cuenta, el tipo o la moneda de una posición, y "otro" con precio automático.
 

@@ -14,7 +14,7 @@ export interface Account {
 }
 export interface Statement { month: string; closingDate: string; dueDate: string; overridden: boolean }
 export interface Group { id: number; name: string; essential: boolean }
-export interface Concept { id: number; name: string; groupId: number; kind: "gasto" | "ingreso" | "reintegro"; active: boolean; appliesNextMonth: boolean }
+export interface Concept { id: number; name: string; groupId: number; kind: "gasto" | "ingreso" | "reintegro"; active: boolean; appliesNextMonth: boolean; accountIds: number[] }
 export interface GroupTotal { groupId: number; name: string; essential: boolean; myShareCents: number; cashCents: number }
 export interface Summary {
   month: string;

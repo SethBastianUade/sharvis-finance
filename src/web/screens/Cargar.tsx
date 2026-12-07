@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { installmentDue } from "../../shared/cards";
 import { addDays, addMonth } from "../../shared/dates";
-import { defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
 import { formatMoney, parseMoney, shareCents } from "../../shared/money";
 import { api, errText, type Account, type Concept, type Movement, type Statement } from "../api";
+import { InvestmentBuy } from "../components/InvestmentBuy";
 import { Sheet } from "../components/Sheet";
 import { flash, inAppHistory, navigate } from "../router";
 
@@ -55,6 +56,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [more, setMore] = useState(partial || !!e?.note);
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
+  const [plainGasto, setPlainGasto] = useState(false); // on an Invertido account: a fee or tax instead of a buy
   const amountRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -98,13 +100,16 @@ export function Cargar({ editId }: { editId: number | null }) {
 
   const usable = (k: Kind) => accounts.filter((a) => (a.active && fitsKind(a, k)) || String(a.id) === accountId);
   const toOpts = accounts.filter((a) => (a.active && a.kind !== "tarjeta" && String(a.id) !== accountId) || String(a.id) === toAccountId);
-  const conceptOpts = concepts.filter((c) => conceptKindsOf(kind).includes(c.kind) && (c.active || String(c.id) === conceptId));
+  /** Active concepts of kind `k` that `acc` offers (its own linked ones, else the unlinked ones). */
+  const optsFor = (k: Kind, acc: string) => conceptsForAccount(concepts.filter((c) => c.active && conceptKindsOf(k).includes(c.kind)), acc ? Number(acc) : null);
+  // An edited movement keeps its concept listed even if it no longer fits the account.
+  const conceptOpts = [...optsFor(kind, accountId), ...concepts.filter((c) => String(c.id) === conceptId && !optsFor(kind, accountId).includes(c))];
   const isSeries = !!e?.seriesId;
 
   const lastConcept = (k: Kind, acc: string) => {
-    const kinds = conceptKindsOf(k);
-    const row = lastRow(recent ?? [], (r) => r.kind === k && String(r.accountId) === acc && concepts.some((c) => c.id === r.conceptId && c.active && kinds.includes(c.kind)));
-    return row ? String(row.conceptId) : "";
+    const opts = optsFor(k, acc);
+    const row = lastRow(recent ?? [], (r) => r.kind === k && String(r.accountId) === acc && opts.some((c) => c.id === r.conceptId));
+    return row ? String(row.conceptId) : opts.length === 1 ? String(opts[0]!.id) : "";
   };
 
   function chooseKind(k: Kind) {
@@ -122,7 +127,9 @@ export function Cargar({ editId }: { editId: number | null }) {
 
   function chooseAccount(id: string) {
     setAccountId(id);
-    if (!conceptTouched) setConceptId(lastConcept(kind, id));
+    setPlainGasto(false);
+    // A concept the new account doesn't offer is dropped; an untouched one follows the account's last use.
+    if (!conceptTouched || !optsFor(kind, id).some((c) => String(c.id) === conceptId)) setConceptId(lastConcept(kind, id)), setConceptTouched(false);
     if (id === toAccountId) setToAccountId("");
   }
 
@@ -256,38 +263,8 @@ export function Cargar({ editId }: { editId: number | null }) {
   const cur = account?.currency ?? "ARS";
   const filtered = conceptOpts.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, "es"));
 
-  return (
-    <main class="screen entry">
-      <div class="top">
-        <button class="icon-btn" aria-label="Cerrar" onClick={() => history.back()}>
-          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
-        </button>
-        <h1 style={{ fontSize: 22 }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
-        <span style={{ width: 44 }} />
-      </div>
-
-      <form onSubmit={save} noValidate>
-        <div class="amount">
-          <label for="importe" class="muted">
-            {!e && kind === "gasto" && isCard ? "Total de la compra" : "Importe"}
-            {account ? ` (${account.currency})` : ""}
-          </label>
-          <div class="amount-row">
-            <span class="cur">{cur === "USD" ? "US$" : "$"}</span>
-            {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
-            <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((46 * 9) / amount.length))}px` } : undefined}>
-              <span aria-hidden="true">{amount || "0"}</span>
-              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} {...invalid("importe")} />
-            </span>
-          </div>
-          {errOf("importe")}
-          {kind === "ajuste" && (
-            <label class="check" style={{ justifyContent: "center" }}>
-              <input type="checkbox" checked={negative} onChange={(x) => setNegative(x.currentTarget.checked)} /> Resta saldo
-            </label>
-          )}
-        </div>
-
+  const kindAndAccount = (
+    <>
         {e ? (
           <p class="kind-label">{KIND_LABEL[kind]}</p>
         ) : (
@@ -319,6 +296,54 @@ export function Cargar({ editId }: { editId: number | null }) {
           </select>
           {errOf("cuenta")}
         </label>
+
+    </>
+  );
+  const investing = !e && kind === "gasto" && account?.bucket === "invertido" && !plainGasto;
+
+  return (
+    <main class="screen entry">
+      <div class="top">
+        <button class="icon-btn" aria-label="Cerrar" onClick={() => history.back()}>
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+        </button>
+        <h1 style={{ fontSize: 22 }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
+        <span style={{ width: 44 }} />
+      </div>
+
+      {investing ? (
+        <>
+          <InvestmentBuy
+            account={account!}
+            accounts={accounts}
+            header={<>{kindAndAccount}<button type="button" class="link" onClick={() => setPlainGasto(true)}>No es una compra: es un gasto (comisión, impuesto)</button></>}
+            onDone={(text) => (flash(text), inAppHistory ? history.back() : navigate("/inversiones"))}
+          />
+        </>
+      ) : (
+      <form onSubmit={save} noValidate>
+        <div class="amount">
+          <label for="importe" class="muted">
+            {!e && kind === "gasto" && isCard ? "Total de la compra" : "Importe"}
+            {account ? ` (${account.currency})` : ""}
+          </label>
+          <div class="amount-row">
+            <span class="cur">{cur === "USD" ? "US$" : "$"}</span>
+            {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
+            <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((46 * 9) / amount.length))}px` } : undefined}>
+              <span aria-hidden="true">{amount || "0"}</span>
+              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} {...invalid("importe")} />
+            </span>
+          </div>
+          {errOf("importe")}
+          {kind === "ajuste" && (
+            <label class="check" style={{ justifyContent: "center" }}>
+              <input type="checkbox" checked={negative} onChange={(x) => setNegative(x.currentTarget.checked)} /> Resta saldo
+            </label>
+          )}
+        </div>
+
+        {kindAndAccount}
 
         <div class="slot">
           {kind === "transfer" ? (
@@ -449,6 +474,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           <button class="btn" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>
         </div>
       </form>
+      )}
 
       {picking && (
         <Sheet title="Concepto" onClose={() => setPicking(false)}>

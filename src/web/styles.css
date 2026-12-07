@@ -272,3 +272,4 @@ details.more > summary { color: var(--ink); }
 .shader-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: radial-gradient(circle at 50% 50%, #101a31, var(--bg) 70%); }
 .login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .login h1 { font-size: 44px; letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }
+.pick-btn { text-align: left; cursor: pointer; }

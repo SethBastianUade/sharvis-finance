@@ -97,11 +97,11 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
       </Section>
 
       <Section title="Conceptos" onAdd={() => setOpen("concept:new")}>
-        {open === "concept:new" && <ConceptForm groups={groups} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", undefined, b)} />}
+        {open === "concept:new" && <ConceptForm groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", undefined, b)} />}
         <ul class="list">
           {concepts.map((c) =>
             open === `concept:${c.id}` ? (
-              <li key={c.id}><ConceptForm value={c} groups={groups} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", c.id, b)} /></li>
+              <li key={c.id}><ConceptForm value={c} groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", c.id, b)} /></li>
             ) : (
               <li key={c.id}>
                 <button class="item" onClick={() => setOpen(`concept:${c.id}`)}>
@@ -110,6 +110,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
                     <span class="sub">
                       {groups.find((g) => g.id === c.groupId)?.name} · {label(CONCEPT_KINDS, c.kind).split(" ")[0]}
                       {c.appliesNextMonth && " · cuenta el mes siguiente"}
+                      {c.accountIds.length > 0 && ` · solo ${c.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(", ")}`}
                     </span>
                   </span>
                   {!c.active && <span class="badge gray">inactivo</span>}
@@ -322,14 +323,18 @@ function GroupForm({ value, onSave, onCancel }: { value?: Group; onSave: (b: obj
   );
 }
 
-function ConceptForm({ value, groups, onSave, onCancel }: { value?: Concept; groups: Group[]; onSave: (b: object) => Promise<void>; onCancel: () => void }) {
+function ConceptForm({ value, groups, accounts, onSave, onCancel }: { value?: Concept; groups: Group[]; accounts: Account[]; onSave: (b: object) => Promise<void>; onCancel: () => void }) {
   const [name, setName] = useState(value?.name ?? "");
   const [groupId, setGroupId] = useState(value?.groupId ?? groups[0]?.id ?? 0);
   const [kind, setKind] = useState<Concept["kind"]>(value?.kind ?? "gasto");
   const [active, setActive] = useState(value?.active ?? true);
   const [nextMonth, setNextMonth] = useState(value?.appliesNextMonth ?? false);
+  const [linked, setLinked] = useState<number[]>(value?.accountIds ?? []);
+  // Cards only take gastos; an inactive account stays listed while it is still linked, so it can be unlinked.
+  const linkable = accounts.filter((a) => (a.active && (kind === "gasto" || a.kind !== "tarjeta")) || linked.includes(a.id));
+  const toggle = (id: number) => setLinked((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
   return (
-    <FormShell onSave={() => onSave({ name: name.trim(), groupId, kind, active, appliesNextMonth: nextMonth })} onCancel={onCancel}>
+    <FormShell onSave={() => onSave({ name: name.trim(), groupId, kind, active, appliesNextMonth: nextMonth, accountIds: linked.filter((id) => linkable.some((a) => a.id === id)) })} onCancel={onCancel}>
       <label class="field"><span>Nombre</span><input class="input" value={name} required maxLength={60} onInput={(e) => setName(e.currentTarget.value)} /></label>
       <div class="row">
         <label class="field">
@@ -345,6 +350,16 @@ function ConceptForm({ value, groups, onSave, onCancel }: { value?: Concept; gro
             {CONCEPT_KINDS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
+      </div>
+      <div class="field">
+        <span id={`ca-${value?.id ?? "new"}`}>Cuentas</span>
+        <div class="chips wrap" role="group" aria-labelledby={`ca-${value?.id ?? "new"}`}>
+          <button type="button" class="chip" aria-pressed={linked.length === 0} onClick={() => setLinked([])}>Todas</button>
+          {linkable.map((a) => (
+            <button type="button" class="chip" key={a.id} aria-pressed={linked.includes(a.id)} onClick={() => toggle(a.id)}>{a.name}</button>
+          ))}
+        </div>
+        <span class="muted hint">{linked.length ? "Aparece solo en esas cuentas, y esas cuentas muestran solo sus conceptos." : "Aparece en todas las cuentas que no tengan conceptos propios."}</span>
       </div>
       <label class="check">
         <input type="checkbox" checked={nextMonth} onChange={(e) => setNextMonth(e.currentTarget.checked)} /> En el resumen cuenta el mes siguiente (ej. sueldo cobrado a fin de mes)
