@@ -168,3 +168,31 @@ export function weeklyBlocks(month: string, rows: AgendaRow[], accounts: Account
   }
   return blocks;
 }
+
+export interface History {
+  days: DueDay[];
+  inCents: number;
+  outCents: number;
+  endCents: number;
+}
+
+/**
+ * What already happened in a stretch of past days, day by day, with Disponible running from `openingCents` (the real
+ * balance the day before). Only confirmed effects move it: overdue pending lines are listed but not counted.
+ */
+export function historyDays(rows: AgendaRow[], accounts: AccountRow[], openingCents: number, today: IsoDate, paid: Map<string, number> = new Map()): History {
+  const byDay = new Map<IsoDate, Line[]>();
+  for (const l of toLines(rows, accounts, today, paid)) byDay.set(l.cashDate, [...(byDay.get(l.cashDate) ?? []), l]);
+  let bal = openingCents, inCents = 0, outCents = 0;
+  const days: DueDay[] = [];
+  for (const [date, lines] of byDay) {
+    for (const l of lines) {
+      if (l.pending) continue;
+      bal += l.effectCents;
+      if (l.effectCents > 0) inCents += l.effectCents;
+      else outCents -= l.effectCents;
+    }
+    days.push({ date, lines, balanceCents: bal });
+  }
+  return { days, inCents, outCents, endCents: bal };
+}

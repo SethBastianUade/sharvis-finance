@@ -4,7 +4,7 @@
 import { and, eq, gte, lt, lte, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
-import { dueItems, toLines, weeklyBlocks, type AgendaRow } from "../../shared/agenda";
+import { dueItems, historyDays, toLines, weeklyBlocks, type AgendaRow } from "../../shared/agenda";
 import { addDays, addMonth, addMonths, isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { cashDateFor, patchRow } from "../../shared/movements";
 import { statementAmount, statementKey } from "../../shared/summary";
@@ -78,6 +78,25 @@ export const agenda = new Hono<AppEnv>()
       seriesId: r.seriesId, seriesIndex: r.seriesIndex, date: r.date, cashDate: r.cashDate, conceptName: r.conceptName, note: r.note, amountCents: r.amountCents, kind: r.kind,
     }));
     return c.json({ today, until, openingCents: bal.byBucket.disponible, inflationAdjust: ctx.inflationAdjust, ...due, skipped });
+  })
+
+  // A past month (or the current one through today's confirmed rows) as it happened: real balance running day by day.
+  // Today's pending rows stay in Vencimientos only, so nothing is listed twice.
+  .get("/history", async (c) => {
+    const today = todayAR();
+    const q = monthQ.safeParse(c.req.query("month"));
+    if (!q.success || !q.data || q.data > today.slice(0, 7)) throw fail(400, "Mes inválido (AAAA-MM, hasta el actual)");
+    const { from, to } = monthRange(q.data);
+    const until = to < today ? to : today;
+    const d = db(c);
+    const ctx = await context(d, uid(c));
+    const [bal, stored, paid] = await Promise.all([
+      balancesAt(d, ctx, addDays(from, -1)),
+      rows(d, ctx.userId, and(gte(t.cashDate, from), lte(t.cashDate, until), or(lt(t.cashDate, today), eq(t.status, "real")))),
+      paidMap(d, ctx.userId),
+    ]);
+    const h = historyDays(stored, ctx.accs, bal.byBucket.disponible, today, paid);
+    return c.json({ month: q.data, from, until, today, openingCents: bal.byBucket.disponible, ...h });
   })
 
   .get("/weeks", async (c) => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueItems, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
+import { dueItems, historyDays, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
 import { expandSeries, skipKey, statementKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
@@ -126,5 +126,25 @@ describe("weeklyBlocks", () => {
     const b = weeklyBlocks("2026-10", [row({ cashDate: "2026-10-05", status: "previsto", amountCents: 1000 })], accounts, 2000, "2026-12-10");
     expect(b.map((x) => x.endCents)).toEqual([2000, 2000, 2000, 2000]);
     expect(b[0]!.lines[0]!.overdue).toBe(true);
+  });
+});
+
+describe("historyDays", () => {
+  it("runs the real balance day by day, listing but not counting what is still pending", () => {
+    const rows = [
+      row({ cashDate: "2026-11-02", kind: "ingreso", conceptKind: "ingreso", amountCents: 50000 }),
+      row({ cashDate: "2026-11-05", amountCents: 2000 }),
+      row({ cashDate: "2026-11-05", amountCents: 3000, status: "previsto" }), // overdue: shown, not counted
+      row({ cashDate: "2026-11-10", accountId: 3, amountCents: 7000 }), // statement due Nov 10, paid in full
+      row({ cashDate: "2026-11-10", kind: "transfer", accountId: 1, toAccountId: 3, amountCents: 7000, conceptId: null }),
+    ];
+    const paid = new Map([[statementKey(3, "2026-11-10"), 7000]]);
+    const h = historyDays(rows, accounts, 10000, "2026-12-07", paid);
+    expect(h.days.map((d) => [d.date, d.lines.length, d.balanceCents])).toEqual([
+      ["2026-11-02", 1, 60000],
+      ["2026-11-05", 2, 58000],
+      ["2026-11-10", 2, 51000], // the payment leaves the bank; the paid statement weighs nothing
+    ]);
+    expect([h.inCents, h.outCents, h.endCents]).toEqual([50000, 9000, 51000]);
   });
 });

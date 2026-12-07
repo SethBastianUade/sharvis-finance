@@ -154,6 +154,16 @@ export interface Due {
   /** Omitted months of monthly series that can still be undone. */
   skipped: Skipped[];
 }
+export interface History {
+  month: string;
+  from: string;
+  until: string;
+  openingCents: number;
+  days: Due["days"];
+  inCents: number;
+  outCents: number;
+  endCents: number;
+}
 export interface SkipRef { seriesId: number; seriesIndex: number }
 export interface Skipped extends SkipRef { date: string; cashDate: string; conceptName: string | null; note: string | null; amountCents: number; kind: Movement["kind"] }
 export interface Weeks {

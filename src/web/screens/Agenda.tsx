@@ -2,10 +2,11 @@
 // Queda in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
 import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
-import { addMonth } from "../../shared/dates";
+import { addMonth, monthRange } from "../../shared/dates";
+import { usePath } from "../router";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
-import { api, errText, unskip, type Account, type AgendaRow, type Due, type Line, type SkipRef, type Weeks } from "../api";
+import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type SkipRef, type Weeks } from "../api";
 import "./agenda.css";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -133,15 +134,74 @@ function Lines({ lines, today, names, onOpen }: { lines: Line[]; today: string; 
   );
 }
 
+const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** Push a new query without scrolling: loading another month keeps the reader where they are; Back undoes it. */
+const setRange = (desde: string | null, hasta: string | null) => {
+  const q = new URLSearchParams();
+  if (desde) q.set("desde", desde);
+  if (hasta) q.set("hasta", hasta);
+  history.pushState(null, "", `/agenda${q.toString() ? `?${q}` : ""}`);
+  dispatchEvent(new PopStateEvent("popstate"));
+};
+
 function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen; onUndo: (k: SkipRef) => void }) {
+  const path = usePath();
+  const query = new URLSearchParams(path.split("?")[1] ?? "");
+  const param = (k: string) => (monthRe.test(query.get(k) ?? "") ? query.get(k)! : null);
   const [due, setDue] = useState<Due | null>(null);
+  const [past, setPast] = useState<History[]>([]);
   const [error, setError] = useState("");
-  useEffect(() => void api<Due>("/agenda/due").then(setDue, (e) => setError(errText(e))), []);
+  const cur = due?.today.slice(0, 7) ?? null;
+  // By default the current and the next month; "desde" adds past months (history), "hasta" more months ahead.
+  const desde = param("desde"), hasta = param("hasta");
+  useEffect(() => {
+    let live = true;
+    api<Due>(`/agenda/due${hasta ? `?until=${monthRange(hasta).to}` : ""}`).then((r) => live && setDue(r), (e) => live && setError(errText(e)));
+    return () => void (live = false);
+  }, [hasta]);
+  useEffect(() => {
+    let live = true;
+    if (!cur || !desde || desde >= cur) return setPast([]);
+    const months: string[] = [];
+    for (let m = desde; m <= cur; m = addMonth(m, 1)) months.push(m);
+    Promise.all(months.map((m) => api<History>(`/agenda/history?month=${m}`))).then((r) => live && setPast(r), (e) => live && setError(errText(e)));
+    return () => void (live = false);
+  }, [desde, cur]);
   if (error) return <p class="error" role="alert">{error}</p>;
   if (!due) return null;
   const t = due.today;
+  const lastShown = due.until.slice(0, 7);
+  const firstShown = desde && desde < t.slice(0, 7) ? desde : t.slice(0, 7);
+  const expanded = (desde && desde < t.slice(0, 7)) || (hasta && hasta > addMonth(t.slice(0, 7), 1));
   return (
     <>
+      <div class="ag-range">
+        <button class="btn secondary" onClick={() => setRange(addMonth(firstShown, -1), hasta)}>‹ Ver {monthName(addMonth(firstShown, -1)).toLowerCase()}</button>
+        {expanded && <button class="link" onClick={() => setRange(null, null)}>Volver a hoy</button>}
+      </div>
+      {past.map((h) => (
+        <section class="ag-month ag-past" key={h.month} aria-labelledby={`p-${h.month}`}>
+          <header class="ag-month-head">
+            <h2 id={`p-${h.month}`}>{monthName(h.month)}{h.month === t.slice(0, 7) && <span class="muted"> · hasta hoy</span>}</h2>
+            <p class="ag-month-sum">
+              <span>Entró <b class="pos">{formatMoney(h.inCents)}</b></span>
+              <span>Salió <b>{formatMoney(h.outCents)}</b></span>
+              <span>{h.month === t.slice(0, 7) ? "Hoy" : "Quedó al cierre"} <b class={h.endCents < 0 ? "neg" : undefined}>{formatMoney(h.endCents)}</b></span>
+            </p>
+          </header>
+          {h.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos.</p>}
+          {h.days.map((d) => (
+            <section class="day" key={d.date}>
+              <div class="day-head">
+                <h3>{dayLabel(d.date, t)}</h3>
+                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>Quedó {formatMoney(d.balanceCents)}</span>
+              </div>
+              <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+            </section>
+          ))}
+        </section>
+      ))}
+
       <div class="totals">
         <div><span class="muted">Disponible hoy</span><strong class={due.openingCents < 0 ? "neg" : undefined}>{formatMoney(due.openingCents)}</strong></div>
         <div><span class="muted">Al {shortDate(due.until)}</span><strong class={due.endCents < 0 ? "neg" : undefined}>{formatMoney(due.endCents)}</strong></div>
@@ -188,6 +248,9 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         </section>
       ))}
       {due.days.length === 0 && due.overdue.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+      <div class="ag-range">
+        <button class="btn secondary" onClick={() => setRange(desde, addMonth(lastShown, 1))}>Ver {monthName(addMonth(lastShown, 1)).toLowerCase()} ›</button>
+      </div>
 
       {due.skipped.length > 0 && (
         <details class="card">

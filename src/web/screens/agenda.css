@@ -31,3 +31,7 @@
 .ag-week-open { margin: 10px 0 0; }
 /* Week titles are h3 under the month h2; same look as the card h2. */
 .card > h3.ag-wk { margin: 0 0 10px; font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+/* Load an earlier or a later month into Vencimientos. */
+.ag-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.ag-range .btn { min-height: 44px; }
+.ag-range .link { min-height: 44px; padding: 0 4px; }
