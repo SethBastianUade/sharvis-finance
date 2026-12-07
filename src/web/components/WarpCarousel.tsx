@@ -2,7 +2,7 @@
 // it predates this repo's noUncheckedIndexedAccess. Local changes: React comes from preact/compat; bigger captions
 // with a wrapped footer and a smaller numeral cap (KPIs, not percentages); back faces are drawn readable instead of
 // mirrored (faceYaw); side taps start just past the front card, since Inicio crops the stage to the phone width;
-// a tap on the front card or Enter calls onActivate.
+// a tap on the front card or Enter calls onActivate; `view` compresses the cropped edges so the side flare stays visible.
 // Warp Carousel by Louis Studios.
 // 140+ more hand-made React components at https://studios.lou15.com/?ref=21st-code
 
@@ -58,6 +58,9 @@ export interface WarpCarouselProps {
   glow?: string;
   /** Strength of the wide-lens flare at the left and right edges, 0 to 1. */
   warp?: number;
+  /** Local change: fraction of the stage width left visible when a parent crops it (centred). Below the full stage,
+   * the outer band is compressed so the side flare still lands at the visible edges and the front card keeps its size. */
+  view?: number;
   /** Font stack for all card copy. */
   font?: string;
   /** Freeze the animation at this many seconds of autoplay time. For stills and tests. */
@@ -644,7 +647,9 @@ uniform vec3 uGlowShape[8];
 uniform vec3 uBg;
 uniform float uWarp;
 uniform float uMix;
+uniform float uView;
 out vec4 outColor;
+float gSlope = 1.0; // local change: stage units per screen unit at this column (edge remap), widens the AA footprint
 
 const float F = ${FOCAL.toFixed(2)};
 const float CW = ${CW.toFixed(1)};
@@ -759,7 +764,7 @@ vec3 render(vec2 pu, float halfH, int base){
   float px = 1.0 / uUnit;
   vec3 bg = stage(pu, halfH, base);
   if (au < 236.0 || uWarp <= 0.0) {
-    vec4 c = scene(pu, px, px, base);
+    vec4 c = scene(pu, px * gSlope, px, base);
     return c.rgb + (1.0 - c.a) * bg;
   }
   // flare zone: one lens sample per channel. The smear is a widened texture footprint, so it stays smooth
@@ -779,7 +784,7 @@ vec3 render(vec2 pu, float halfH, int base){
     float h = lensH(au) + off * smoothstep(289.8, 344.9, au);
     float h0 = lensH(au - 0.5) + off * smoothstep(289.8, 344.9, au - 0.5);
     float h1 = lensH(au + 0.5) + off * smoothstep(289.8, 344.9, au + 0.5);
-    float fx = px * max(abs(h1 - h0), 0.02) * blur;
+    float fx = px * gSlope * max(abs(h1 - h0), 0.02) * blur;
     float S = S0 * (ch == 0 ? 1.0 + e : (ch == 1 ? 1.0 : 1.0 - e));
     vec4 c = scene(vec2(sg * h, pu.y / S), fx, px / S * fyb, base);
     c.rgb = min(c.rgb * gain, vec3(c.a));
@@ -791,6 +796,16 @@ vec3 render(vec2 pu, float halfH, int base){
 void main(){
   vec2 fc = gl_FragCoord.xy;
   vec2 pu = (fc - 0.5 * uRes) / uUnit;
+  // local change: when the parent crops the stage, keep |u| <= a (the front card) 1:1 and stretch the band out to
+  // the visible edge V onto [a, 360] with a C1 quadratic, so the side cards' flare stays on screen
+  float V = 0.5 * uRes.x * uView / uUnit;
+  float a = min(128.0, 0.6 * V);
+  float d = abs(pu.x) - a;
+  if (V < 359.0 && d > 0.0) {
+    float k = (360.0 - V) / ((V - a) * (V - a));
+    pu.x = sign(pu.x) * (a + d + k * d * d);
+    gSlope = 1.0 + 2.0 * k * d;
+  }
   float halfH = 0.5 * uRes.y / uUnit;
   vec3 col = render(pu, halfH, 0);
   if (uMix > 0.0) col = mix(col, render(pu, halfH, 4), uMix);
@@ -838,7 +853,7 @@ function createGL(canvas: HTMLCanvasElement): GLState | null {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   const tex = gl.createTexture()!;
   const loc: Record<string, WebGLUniformLocation | null> = {};
-  for (const n of ["uTex", "uRes", "uUnit", "uPose", "uGlowCol", "uGlowShape", "uBg", "uWarp", "uMix"]) loc[n] = gl.getUniformLocation(prog, n);
+  for (const n of ["uTex", "uRes", "uUnit", "uPose", "uGlowCol", "uGlowShape", "uBg", "uWarp", "uMix", "uView"]) loc[n] = gl.getUniformLocation(prog, n);
   const aniso = gl.getExtension("EXT_texture_filter_anisotropic");
   (tex as unknown as { aniso: unknown }).aniso = aniso;
   return { gl, prog, tex, loc, layers: 0, texW: 0 };
@@ -1030,6 +1045,7 @@ export function WarpCarousel({
   background = "#f0f0f0",
   glow,
   warp = 1,
+  view = 1,
   font = DEFAULT_FONT,
   seconds,
   ariaLabel = "Stat cards",
@@ -1242,6 +1258,7 @@ export function WarpCarousel({
         gl.uniform3f(loc.uBg, bg[0] / 255, bg[1] / 255, bg[2] / 255);
         gl.uniform1f(loc.uWarp, Math.max(0, Math.min(1, warp)));
         gl.uniform1f(loc.uMix, mix);
+        gl.uniform1f(loc.uView, Math.max(0.05, Math.min(1, view)));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       } else if (ctx2d) {
         const css = `rgb(${bg[0]}, ${bg[1]}, ${bg[2]})`;
@@ -1359,7 +1376,7 @@ export function WarpCarousel({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, background, glow, warp, font, N]);
+  }, [list, background, glow, warp, view, font, N]);
 
   React.useEffect(() => {
     if (seconds !== undefined) handles.current.draw();

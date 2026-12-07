@@ -128,7 +128,8 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
 /**
  * The 21st.dev warp carousel as the screen's hero: no autoplay, our KPIs on its four mesh palettes. The stage is
  * 176% of the column wide and cropped to it, so the front card is large and the side cards (resting about 181 stage
- * units out) just peek in from the edges.
+ * units out) peek in from the edges. `view` tells the shader about the crop, so the outer band is compressed and the
+ * original side flare still plays at the screen edges during a turn.
  */
 function Carousel({ items }: { items: Kpi[] }) {
   const [idx, setIdx] = useState(lastIdx % items.length);
@@ -146,6 +147,7 @@ function Carousel({ items }: { items: Kpi[] }) {
         onIndexChange={(i) => ((lastIdx = i), setIdx(i))}
         onActivate={(i) => navigate(items[i]!.to)}
         autoplay={false}
+        view={1 / 1.76}
         background="#04060b"
         font={'"Space Grotesk", ui-sans-serif, system-ui, sans-serif'}
         ariaLabel="Indicadores del mes. Deslizá o usá las flechas para ver más; tocá la tarjeta del frente o Enter para abrirla."
