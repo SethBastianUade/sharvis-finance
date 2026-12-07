@@ -22,7 +22,7 @@ export type RowRule =
 export interface CardConfig {
   totalLabel: string;
   name: string;
-  /** Closing rule, as on the account: day 30 + weekday 4 = the Thursday nearest the 30th. */
+  /** Closing rule, as on the account: weekday 4 = the last Thursday of the month (the day is then unused). */
   closingDay: number;
   closingWeekday: number | null;
   dueOffsetDays: number;

@@ -54,7 +54,7 @@ const counts = { accounts: 0, movements: 0, confirmed: 0, statementsPaid: 0, pos
 const account = async (a) => (counts.accounts++, (await api("POST", "/accounts", a)).id);
 const banco = await account({ name: "Banco", kind: "banco", bucket: "disponible" });
 const billetera = await account({ name: "Billetera virtual", kind: "billetera", bucket: "disponible" });
-// Same default rule as the Ajustes form: closes the Thursday nearest the 25th, due 8 days later.
+// Same default rule as the Ajustes form: closes the last Thursday of the month, due 8 days later.
 const visa = await account({ name: "Tarjeta Visa demo", kind: "tarjeta", closingDay: 25, closingWeekday: 4, dueOffsetDays: 8, paysFromAccountId: banco });
 const broker = await account({ name: "Broker demo", kind: "broker", bucket: "invertido" });
 

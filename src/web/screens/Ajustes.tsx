@@ -9,7 +9,7 @@ const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["pre
 const CONCEPT_KINDS = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["reintegro", "Reintegro (no cuenta como ingreso)"]] as const;
 const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const closingText = (a: Account) =>
-  a.closingWeekday === null ? `cierra el ${a.closingDay}` : `cierra el ${WEEKDAYS[a.closingWeekday]} más cercano al ${a.closingDay}`;
+  a.closingWeekday === null ? `cierra el ${a.closingDay}` : `cierra el último ${WEEKDAYS[a.closingWeekday]} del mes`;
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
 const label = (list: readonly (readonly [string, string])[], v: string | null) => list.find(([k]) => k === v)?.[1] ?? v ?? "";
@@ -279,12 +279,14 @@ function AccountForm({ value, accounts, preset, onSave, onCancel }: {
       {card ? (
         <>
           <div class="row">
-            <label class="field"><span>Cierre: día</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
+            {v.closingWeekday === null && (
+              <label class="field"><span>Cierre: día</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
+            )}
             <label class="field">
               <span>Cómo cierra</span>
               <select class="input" value={v.closingWeekday ?? ""} onChange={(e) => set({ closingWeekday: e.currentTarget.value === "" ? null : Number(e.currentTarget.value) })}>
                 <option value="">Ese día fijo</option>
-                {WEEKDAYS.map((d, i) => <option key={i} value={i}>El {d} más cercano</option>)}
+                {WEEKDAYS.map((d, i) => <option key={i} value={i}>El último {d} del mes</option>)}
               </select>
             </label>
           </div>

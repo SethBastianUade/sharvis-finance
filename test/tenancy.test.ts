@@ -98,7 +98,7 @@ describe("multi-tenant isolation", () => {
   });
 
   it("pays a card statement from the chosen account, in parts, and only through Agenda", async () => {
-    const buy = (await call(a, "POST", "/movements", { kind: "gasto", date: "2026-11-20", accountId: card, conceptId: concept, amountCents: 30000 })).body.ids[0];
+    const buy = (await call(a, "POST", "/movements", { kind: "gasto", date: todayAR(), accountId: card, conceptId: concept, amountCents: 30000 })).body.ids[0];
     const { cash_date: due } = db.prepare("SELECT cash_date FROM movements WHERE id = ?").get(buy) as { cash_date: string };
     const savings = (await call(a, "POST", "/accounts", { name: "Billetera", kind: "billetera", bucket: "disponible" })).body.id;
     await call(a, "POST", "/movements", { kind: "transfer", date: "2026-12-01", accountId: bank, toAccountId: savings, amountCents: 100000 });

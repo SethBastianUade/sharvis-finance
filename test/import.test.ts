@@ -14,7 +14,7 @@ function sheet(name: string, cells: Record<string, string | number>): Sheet {
   return { name, rows };
 }
 
-const rule = { closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 }; // Thursday nearest the 30th, due 8 days later
+const rule = { closingDay: 30, closingWeekday: 4, dueOffsetDays: 8 }; // last Thursday of the month, due 8 days later
 const mapping: Mapping = {
   sheets: { economia: "^Plan (\\d{4})$", cards: "^Card (\\d{4})$" },
   accounts: { bank: "Banco", cards: [{ totalLabel: "TOTAL VISA", name: "Visa", ...rule }, { totalLabel: "TOTAL AMEX", name: "Amex", ...rule }] },
@@ -113,9 +113,9 @@ describe("card sheets", () => {
   it("groups installments across statements into one series paid on each due date", () => {
     const libro = res.movements.filter((m) => m.note === "Libro");
     expect(libro.map((m) => [m.date, m.cashDate, m.series?.index, m.status])).toEqual([
-      // December closed on Thu Jan 1, so the January purchase is dated Jan 2; due dates follow the Thursday rule.
-      ["2026-01-02", "2026-02-06", 1, "previsto"],
-      ["2026-01-02", "2026-03-13", 2, "previsto"],
+      // December closed on its last Thursday (Dec 25), so the January purchase is dated Jan 1; due dates follow that rule.
+      ["2026-01-01", "2026-02-06", 1, "previsto"],
+      ["2026-01-01", "2026-03-06", 2, "previsto"],
     ]);
     expect(libro[0]!.series!.key).toBe(libro[1]!.series!.key);
     expect(res.series.find((s) => s.key === libro[0]!.series!.key)).toMatchObject({ kind: "cuotas", total: 3 });

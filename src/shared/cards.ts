@@ -3,7 +3,7 @@ import { addDays, addMonth, daysInMonth, parseIso, toIso, weekday, type IsoDate 
 
 export interface CardRule {
   closingDay: number;
-  /** 0 = Sunday … 6 = Saturday: close on this weekday nearest `closingDay`. null = close on `closingDay` itself. */
+  /** 0 = Sunday … 6 = Saturday: close on the last such weekday of the month (`closingDay` is then unused). null = close on `closingDay` itself. */
   closingWeekday: number | null;
   dueOffsetDays: number;
 }
@@ -19,11 +19,9 @@ export function statementDates(card: CardRule, month: string, overrides: Overrid
   if (card.closingWeekday === null) {
     closing = toIso(y, m, Math.min(card.closingDay, daysInMonth(y, m)));
   } else {
-    // Target = month start + (closingDay − 1) days, so "the 30th" of February is Mar 1 or 2; overrides fix any mismatch.
-    const target = addDays(`${month}-01`, card.closingDay - 1);
-    let diff = (card.closingWeekday - weekday(target) + 7) % 7;
-    if (diff > 3) diff -= 7; // nearest weekday is at most 3 days away, before or after
-    closing = addDays(target, diff);
+    // The bank's "closes around the 30th on a Thursday" is the last Thursday of the month; overrides fix any mismatch.
+    const last = toIso(y, m, daysInMonth(y, m));
+    closing = addDays(last, -((weekday(last) - card.closingWeekday + 7) % 7));
   }
   return { closing, due: addDays(closing, card.dueOffsetDays) };
 }
