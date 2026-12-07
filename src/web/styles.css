@@ -273,3 +273,19 @@ details.more > summary { color: var(--ink); }
 .login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
 .login h1 { font-size: 44px; letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }
 .pick-btn { text-align: left; cursor: pointer; }
+
+/* Loading skeletons (components/Skeleton.tsx): text-height bars with a slow shimmer; static with reduced motion. */
+.skel, .skel > div { display: contents; }
+.skel { visibility: hidden; }
+.skel.on { visibility: visible; }
+.sk {
+  display: inline-block; vertical-align: middle; height: 0.72em; max-width: 100%; border-radius: 6px;
+  background: linear-gradient(90deg, var(--surface) 0%, var(--surface-2) 50%, var(--surface) 100%) 0 0 / 200% 100%;
+  animation: sk-shimmer 1.6s linear infinite;
+}
+.sk-box { display: block; width: 100%; height: auto; border-radius: var(--r); }
+.sk-chip { display: inline-flex; align-items: center; width: 92px; }
+@keyframes sk-shimmer { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; background: var(--surface-2); } }
+/* Inicio's carousel stand-in: the front card's size at rest (256×320 stage units, 176% wide stage). */
+.hero-sk { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 62.6%; max-height: 72.7%; aspect-ratio: 256 / 320; border-radius: 10px; }

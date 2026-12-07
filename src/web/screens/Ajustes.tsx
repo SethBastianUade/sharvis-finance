@@ -3,6 +3,7 @@ import { navigate } from "../router";
 import { REAL_HELP } from "../real";
 import { Sheet } from "../components/Sheet";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
+import { Loading, SkBars, SkList } from "../components/Skeleton";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
@@ -19,6 +20,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
   const [groups, setGroups] = useState<Group[]>([]);
   const [concepts, setConcepts] = useState<Concept[]>([]);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   // From Cuentas' empty Invertido / Prestado view: open "Nueva cuenta" already set to that bucket, then go back there.
   const q = new URLSearchParams(location.search);
   const preBucket = q.get("nueva") === "cuenta" && ["invertido", "prestado", "disponible"].includes(q.get("bucket") ?? "") ? q.get("bucket")! : null;
@@ -27,7 +29,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
 
   const load = () =>
     Promise.all([api<Account[]>("/accounts"), api<Group[]>("/groups"), api<Concept[]>("/concepts")]).then(
-      ([a, g, c]) => (setAccounts(a), setGroups(g), setConcepts(c)),
+      ([a, g, c]) => (setAccounts(a), setGroups(g), setConcepts(c), setLoaded(true)),
       (e) => setError(errText(e)),
     );
   useEffect(() => void load(), []);
@@ -76,6 +78,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
             ),
           )}
         </ul>
+        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       </Section>
 
       <Section title="Grupos" onAdd={() => setOpen("group:new")}>
@@ -94,6 +97,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
             ),
           )}
         </ul>
+        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       </Section>
 
       <Section title="Conceptos" onAdd={() => setOpen("concept:new")}>
@@ -119,6 +123,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
             ),
           )}
         </ul>
+        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       </Section>
 
       <Inflation />
@@ -389,6 +394,7 @@ function CardStatements({ card }: { card: Account }) {
     <details style={{ margin: "0 0 10px 12px" }} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && !rows && load()}>
       <summary class="sub">Próximos resúmenes</summary>
       {error && <p class="error" role="alert">{error}</p>}
+      {!rows && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
       {rows?.map((r) => <StatementRow key={`${r.month}${r.closingDate}${r.dueDate}`} row={r} onSave={(b) => run(r.month, { method: "PUT", body: b })} onReset={() => run(r.month, { method: "DELETE" })} />)}
     </details>
   );
@@ -471,6 +477,7 @@ function Inflation() {
               );
             })}
         </ul>
+        {!st && !error && <Loading><SkBars n={6} /></Loading>}
       </div>
     </Section>
   );

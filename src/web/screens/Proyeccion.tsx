@@ -4,6 +4,7 @@ import { formatMoney } from "../../shared/money";
 import { api, errText, type Projection, type Runway } from "../api";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
+import { Loading, Sk, SkChart, SkList } from "../components/Skeleton";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -76,6 +77,12 @@ export function Proyeccion() {
       </div>
       <RealToggle />
       {error && <p class="error" role="alert">{error}</p>}
+      {!p && !error && (
+        <Loading>
+          <section style={{ marginTop: 18 }}><SkChart /><p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="60%" /></p></section>
+          <SkList n={6} style={{ marginTop: 18 }} />
+        </Loading>
+      )}
       {p && (
         <>
           <section style={{ marginTop: 18 }}>

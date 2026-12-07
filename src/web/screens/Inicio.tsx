@@ -6,6 +6,7 @@ import { api, errText, type Projection, type Runway, type Summary } from "../api
 import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
 import { ProjectionChart } from "./Proyeccion";
+import { Loading, Sk, SkBars, SkChart, SkTotals } from "../components/Skeleton";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
 
@@ -109,9 +110,25 @@ export function Inicio({ onLogout }: { onLogout: () => void }) {
       {error && <p class="error" role="alert">{error}</p>}
       <RealToggle />
 
+      {!data && !error && (
+        <Loading>
+          {reduced ? (
+            <ul class="kpis">{[0, 1, 2, 3].map((i) => <li key={i}><span class="sub"><Sk w="60%" /></span><strong><Sk w="75%" /></strong><span class="sub"><Sk w="45%" /></span></li>)}</ul>
+          ) : (
+            <div class="hero"><div class="sk sk-box hero-sk" /></div>
+          )}
+          <section class="card"><h2><Sk w="45%" /></h2><strong class="figure"><Sk w="60%" /></strong><SkBars n={3} /></section>
+          <section class="card"><h2><Sk w="55%" /></h2><SkTotals n={4} /></section>
+        </Loading>
+      )}
       {data && (reduced ? <KpiList items={list} /> : <Carousel items={list} />)}
       {data && <Patrimonio s={data} />}
       {data && <MonthSummary s={data} />}
+      {!proj && !error && (
+        <Loading>
+          <section class="card"><div class="day-head"><h2><Sk w={190} /></h2></div><SkChart /></section>
+        </Loading>
+      )}
       {proj && (
         <section class="card">
           <div class="day-head">

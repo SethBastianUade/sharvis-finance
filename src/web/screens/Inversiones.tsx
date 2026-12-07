@@ -5,6 +5,7 @@ import { arsCents, formatPrice, formatQuantity, parsePrice, parseQuantity, price
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Currency, type Investments, type InvPosition, type PositionType } from "../api";
 import { Sheet } from "../components/Sheet";
+import { Loading, Sk, SkFigure, SkList } from "../components/Skeleton";
 
 const TYPES: [PositionType, string, string][] = [["cedear", "CEDEAR", "CEDEARs"], ["accion", "Acción", "Acciones"], ["letra", "Letra", "Letras del Tesoro"], ["bono", "Bono", "Bonos"], ["cripto", "Cripto", "Cripto"], ["otro", "Otro", "Otros"]];
 const pct = (bp: number | null) => (bp === null ? "—" : `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`);
@@ -45,6 +46,17 @@ export function Inversiones() {
         </div>
       </div>
       {error && <p class="error" role="alert">{error}</p>}
+      {!inv && !error && (
+        <Loading>
+          <section style={{ marginTop: 18 }}>
+            <SkFigure />
+            <p class="muted" style={{ margin: "6px 0 0" }}><Sk w="55%" /></p>
+            <div class="day-head" style={{ alignItems: "center" }}><span class="muted"><Sk w={150} /></span><span class="link"><Sk w={110} /></span></div>
+            <div class="sk sk-box" style={{ marginTop: 10, height: 52 }} />
+          </section>
+          <section class="card"><div class="day-head"><h2><Sk w={110} /></h2><span class="money"><Sk w={90} /></span></div><SkList n={3} /></section>
+        </Loading>
+      )}
       {inv && (
         <>
           <section style={{ marginTop: 18 }}>

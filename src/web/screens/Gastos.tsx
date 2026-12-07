@@ -5,6 +5,7 @@ import { formatMoney } from "../../shared/money";
 import { api, errText, type GroupTotal, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
+import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
@@ -60,6 +61,12 @@ export function Gastos() {
       {error && <p class="error" role="alert">{error}</p>}
       <RealToggle />
 
+      {!s && !error && (
+        <Loading>
+          <section style={{ marginTop: 18 }}><SkFigure /><SkTotals n={2} /></section>
+          <section class="card"><div class="day-head"><h2><Sk w={110} /></h2><span class="money"><Sk w={90} /></span></div><SkList n={3} /></section>
+        </Loading>
+      )}
       {s && k && t && (
         <>
           <section style={{ marginTop: 18 }}>
@@ -138,7 +145,7 @@ function GroupRows({ groupId, month }: { groupId: number; month: string }) {
   const [error, setError] = useState("");
   useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}&by=cash`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
   if (error) return <p class="error" role="alert">{error}</p>;
-  if (!rows) return <p class="muted">Cargando…</p>;
+  if (!rows) return <Loading><SkList n={2} style={{ borderTop: 0 }} /></Loading>;
   if (rows.length === 0) return <p class="muted">Sin movimientos cargados (puede ser un gasto mensual todavía no confirmado).</p>;
   return (
     <ul class="list sublist">

@@ -8,6 +8,7 @@ import { arsCents, formatPrice, parsePrice, parseQuantity, priceUnits, type Posi
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account } from "../api";
 import { Sheet } from "./Sheet";
+import { Loading, Sk } from "./Skeleton";
 
 const TYPES: [PositionType, string][] = [["cedear", "CEDEAR"], ["accion", "Acción"], ["bono", "Bono"], ["letra", "Letra"], ["cripto", "Cripto"], ["otro", "Otro"]];
 type Field = "ticker" | "cantidad" | "precio" | "origen";
@@ -89,13 +90,15 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
 
       <div class="field">
         <span id="ticker-l">{type === "otro" ? "Nombre" : "Instrumento"}</span>
-        {searchable ? (
+        {list === null ? (
+          <Loading><div class="input" style={{ display: "flex", alignItems: "center" }}><Sk w="40%" /></div></Loading>
+        ) : searchable ? (
           <button type="button" id="ticker" class="input pick-btn" aria-labelledby="ticker-l" onClick={() => (setQuery(""), setPicking(true))} {...invalid("ticker")}>
             {ticker || <span class="muted">Buscar…</span>}
           </button>
         ) : (
           <input id="ticker" class="input" aria-labelledby="ticker-l" maxLength={30} autocapitalize="characters" autocomplete="off" value={ticker}
-            placeholder={list === null ? "Cargando…" : type === "otro" ? "FCI-MM" : "Escribilo"} onInput={(x) => setTicker(x.currentTarget.value.toUpperCase())} {...invalid("ticker")} />
+            placeholder={type === "otro" ? "FCI-MM" : "Escribilo"} onInput={(x) => setTicker(x.currentTarget.value.toUpperCase())} {...invalid("ticker")} />
         )}
         {errOf("ticker")}
       </div>

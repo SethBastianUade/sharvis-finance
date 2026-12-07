@@ -5,6 +5,7 @@ import { formatMoney, parseMoney } from "../../shared/money";
 import { api, errText, type Balances } from "../api";
 import { Sheet } from "../components/Sheet";
 import { navigate } from "../router";
+import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
@@ -35,6 +36,11 @@ export function Cuentas() {
           </div>
         </div>
         {error && <p class="error" role="alert">{error}</p>}
+        {!b && !error && (
+          <Loading>
+            <section style={{ marginTop: 18 }}><SkFigure /><SkList n={2} style={{ marginTop: 16 }} /></section>
+          </Loading>
+        )}
         {b && (list.length > 0 ? (
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Total {label.toLowerCase()}</span>
@@ -58,6 +64,19 @@ export function Cuentas() {
       </div>
       {error && <p class="error" role="alert">{error}</p>}
 
+      {!b && !error && (
+        <Loading>
+          <section style={{ marginTop: 18 }}>
+            <SkFigure />
+            <SkTotals n={2} />
+            <p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="60%" /></p>
+          </section>
+          <section class="card">
+            <div class="day-head"><h2><Sk w={110} /></h2><span class="money"><Sk w={90} /></span></div>
+            <SkList n={3} />
+          </section>
+        </Loading>
+      )}
       {b && (
         <>
           <section style={{ marginTop: 18 }}>

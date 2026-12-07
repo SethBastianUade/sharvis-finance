@@ -7,6 +7,7 @@ import { api, errText, type Account, type Concept, type Movement, type Statement
 import { InvestmentBuy } from "../components/InvestmentBuy";
 import { Sheet } from "../components/Sheet";
 import { flash, inAppHistory, navigate } from "../router";
+import { Loading, Sk } from "../components/Skeleton";
 
 type Kind = Movement["kind"];
 const KINDS: [Kind, string][] = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["transfer", "Mover plata"]];
@@ -56,12 +57,13 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [more, setMore] = useState(partial || !!e?.note);
   const [picking, setPicking] = useState(false);
   const [query, setQuery] = useState("");
+  const [conceptsReady, setConceptsReady] = useState(false);
   const [plainGasto, setPlainGasto] = useState(false); // on an Invertido account: a fee or tax instead of a buy
   const amountRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     api<Account[]>("/accounts").then(setAccounts, (x) => setError(errText(x)));
-    api<Concept[]>("/concepts").then(setConcepts, (x) => setError(errText(x)));
+    api<Concept[]>("/concepts").then((c) => (setConcepts(c), setConceptsReady(true)), (x) => setError(errText(x)));
     if (!e) {
       amountRef.current?.focus();
       // Recent movements drive the defaults: last account per kind, last concept per account, most used concepts.
@@ -361,6 +363,7 @@ export function Cargar({ editId }: { editId: number | null }) {
             <div class="field">
               <span id="concepto-l">Concepto</span>
               <div id="concepto" class="chips wrap" role="group" aria-labelledby="concepto-l" tabIndex={-1} {...invalid("concepto")}>
+                {!conceptsReady && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
                 {chipConcepts.map((c) => (
                   <button type="button" class="chip" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => pickConcept(String(c.id))}>{conceptLabel(c)}</button>
                 ))}

@@ -9,6 +9,7 @@ import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
 import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type SkipRef, type Weeks } from "../api";
 import "./agenda.css";
+import { Loading, Sk, SkDays, SkTotals } from "../components/Skeleton";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
@@ -145,6 +146,14 @@ const setRange = (desde: string | null, hasta: string | null) => {
   dispatchEvent(new PopStateEvent("popstate"));
 };
 
+/** A month section while it loads. */
+const MonthSk = () => (
+  <section class="ag-month">
+    <header class="ag-month-head"><h2><Sk w="40%" /></h2><p class="ag-month-sum"><Sk w="85%" /></p></header>
+    <SkDays days={2} rows={2} />
+  </section>
+);
+
 function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen; onUndo: (k: SkipRef) => void }) {
   const path = usePath();
   const query = new URLSearchParams(path.split("?")[1] ?? "");
@@ -171,7 +180,14 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   }, [desde, cur]);
   if (error) return <p class="error" role="alert">{error}</p>;
   const curHist = past.find((h) => h.month === cur);
-  if (!due || !curHist) return null;
+  if (!due || !curHist)
+    return (
+      <Loading>
+        <div class="ag-range"><span class="btn secondary" style={{ display: "inline-flex", alignItems: "center" }}><Sk w={120} /></span></div>
+        <SkTotals n={2} />
+        <MonthSk />
+      </Loading>
+    );
   const t = due.today;
   const month = currentMonth(curHist, due.days, cur!, due.openingCents + due.pendienteCents);
   const lastShown = due.until.slice(0, 7);
@@ -183,6 +199,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         <button class="btn secondary" onClick={() => setRange(addMonth(firstShown, -1), hasta)}>‹ Ver {monthName(addMonth(firstShown, -1)).toLowerCase()}</button>
         {expanded && <button class="link" onClick={() => setRange(null, null)}>Volver a hoy</button>}
       </div>
+      {desde && desde < (past[0]?.month ?? cur!) && <Loading><MonthSk /></Loading>}
       {past.filter((h) => h.month !== cur).map((h) => (
         <section class="ag-month ag-past" key={h.month} aria-labelledby={`p-${h.month}`}>
           <header class="ag-month-head">
@@ -276,6 +293,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         </section>
       ))}
       {due.days.length === 0 && due.overdue.length === 0 && month.days.length > 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+      {hasta && hasta > lastShown && <Loading><MonthSk /></Loading>}
       <div class="ag-range">
         <button class="btn secondary" onClick={() => setRange(desde, addMonth(lastShown, 1))}>Ver {monthName(addMonth(lastShown, 1)).toLowerCase()} ›</button>
       </div>
@@ -345,6 +363,16 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
       </div>
       <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</p>
       {error && <p class="error" role="alert">{error}</p>}
+      {!w && !error && (
+        <Loading>
+          {[0, 1, 2].map((i) => (
+            <section class="card" key={i}>
+              <h3 class="ag-wk"><Sk w="30%" /></h3>
+              <div class="week">{[0, 1, 2].map((j) => <div key={j}><span class="sub"><Sk w={60} /></span><strong><Sk w={110} /></strong></div>)}</div>
+            </section>
+          ))}
+        </Loading>
+      )}
       {w?.blocks.map((b) => (
         <section class="card" key={b.from} aria-label={`Del ${shortDate(b.from)} al ${shortDate(b.to)}`}>
           <h3 class="ag-wk">{Number(b.from.slice(8))} al {shortDate(b.to)}</h3>

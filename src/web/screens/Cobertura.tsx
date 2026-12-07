@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Runway } from "../api";
+import { Loading, Sk, SkFigure } from "../components/Skeleton";
 
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const long = (m: string) => `${MONTHS_LONG[Number(m.slice(5, 7)) - 1]} ${m.slice(0, 4)}`;
@@ -27,6 +28,15 @@ export function Cobertura() {
         </div>
       </div>
       {error && <p class="error" role="alert">{error}</p>}
+      {!r && !error && (
+        <Loading>
+          <section style={{ marginTop: 18 }}>
+            <SkFigure />
+            <p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="100%" /> <Sk w="40%" /></p>
+          </section>
+          <section class="card"><h2><Sk w="45%" /></h2><strong class="figure"><Sk w="40%" /></strong><p class="muted" style={{ margin: "8px 0 0" }}><Sk w="100%" /> <Sk w="50%" /></p></section>
+        </Loading>
+      )}
       {r && (
         <>
           <section style={{ marginTop: 18 }}>
