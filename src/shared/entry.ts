@@ -54,3 +54,42 @@ export function conceptsForAccount<C extends { accountIds: number[] }>(concepts:
   const linked = accountId === null ? [] : concepts.filter((c) => c.accountIds.includes(accountId));
   return linked.length ? linked : concepts.filter((c) => c.accountIds.length === 0);
 }
+
+export interface ListRow {
+  seriesId: number | null;
+  seriesKind: "cuotas" | "repeticion" | null;
+  seriesIndex: number | null;
+  amountCents: number;
+  myShareCents: number | null;
+}
+
+export type ListItem<T extends ListRow> =
+  | { kind: "single"; row: T }
+  | { kind: "cuotas"; seriesId: number; rows: T[]; amountCents: number; myShareCents: number };
+
+/**
+ * Movimientos list: the cuotas of one card purchase collapse into one item (they share the purchase date, so they
+ * come back together), keeping the position of the first one. Totals are the plain sums, so the month totals don't move.
+ */
+export function groupInstallments<T extends ListRow>(rows: T[]): ListItem<T>[] {
+  const out: ListItem<T>[] = [];
+  const groups = new Map<number, Extract<ListItem<T>, { kind: "cuotas" }>>();
+  for (const row of rows) {
+    if (row.seriesKind !== "cuotas" || row.seriesId === null) {
+      out.push({ kind: "single", row });
+      continue;
+    }
+    let g = groups.get(row.seriesId);
+    if (!g) {
+      g = { kind: "cuotas", seriesId: row.seriesId, rows: [], amountCents: 0, myShareCents: 0 };
+      groups.set(row.seriesId, g);
+      out.push(g);
+    }
+    g.rows.push(row);
+    g.amountCents += row.amountCents;
+    g.myShareCents += row.myShareCents ?? row.amountCents;
+  }
+  for (const g of groups.values()) g.rows.sort((a, b) => (a.seriesIndex ?? 0) - (b.seriesIndex ?? 0));
+  // A filter that leaves a single cuota shows it as a plain row.
+  return out.map((it) => (it.kind === "cuotas" && it.rows.length === 1 ? { kind: "single", row: it.rows[0]! } : it));
+}

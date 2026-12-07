@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { addMonths } from "../../shared/dates";
+import { groupInstallments } from "../../shared/entry";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Movement } from "../api";
 import { navigate } from "../router";
@@ -31,6 +32,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [error, setError] = useState("");
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const v = useRealView();
   const set = (patch: Partial<typeof f>) => setF((s) => (accountId ? { ...s, ...patch } : (state = { ...s, ...patch })));
   const account = accountId ? accounts.find((a) => String(a.id) === accountId) : undefined;
@@ -126,25 +129,40 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         <section class="day" key={day}>
           <h2>{dayLabel(day)}</h2>
           <ul class="list">
-            {items.map((m) => {
-              const title = m.kind === "transfer" ? `${m.accountName} → ${m.toAccountName}` : m.conceptName ?? (m.kind === "ajuste" ? "Ajuste" : "—");
-              const v = signed(m);
+            {groupInstallments(items).map((it) => {
+              if (it.kind === "single") return <MovementRow key={it.row.id} m={it.row} />;
+              const first = it.rows[0]!;
+              const expanded = open.has(it.seriesId);
               return (
-                <li key={m.id}>
-                  <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
+                <li key={`s${it.seriesId}`}>
+                  <button class="item" aria-expanded={expanded} aria-controls={`cuotas-${it.seriesId}`} onClick={() => toggle(it.seriesId)}>
                     <span class="grow">
-                      <span class="title">{title}</span>
-                      <span class="sub">{m.kind === "transfer" ? "Entre cuentas" : m.accountName}{m.note ? ` · ${m.note}` : ""}</span>
+                      <span class="title">{first.conceptName ?? "—"}</span>
+                      <span class="sub">{first.accountName} · {first.seriesTotal} cuotas{first.note ? ` · ${first.note}` : ""}</span>
                     </span>
                     <span class="money">
-                      <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
-                        {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
-                      </span>
-                      {m.status === "previsto" && <span class="badge gray">previsto</span>}
-                      {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
-                        : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}
+                      <span class="neg" style={{ display: "block" }}>{formatMoney(-it.amountCents, first.currency)}</span>
+                      <span class="badge">{expanded ? "ocultar ▴" : "ver cuotas ▾"}</span>
                     </span>
                   </button>
+                  {expanded && (
+                    <ul class="list sublist" id={`cuotas-${it.seriesId}`}>
+                      {it.rows.map((m) => (
+                        <li key={m.id}>
+                          <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
+                            <span class="grow">
+                              <span class="title">Cuota {m.seriesIndex}/{m.seriesTotal}</span>
+                              <span class="sub">vence {dayLabel(m.cashDate)}</span>
+                            </span>
+                            <span class="money">
+                              <span class="neg" style={{ display: "block" }}>{formatMoney(-m.amountCents, m.currency)}</span>
+                              {m.status === "previsto" && <span class="badge gray">previsto</span>}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </li>
               );
             })}
@@ -152,5 +170,28 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         </section>
       ))}
     </main>
+  );
+}
+
+function MovementRow({ m }: { m: Movement }) {
+  const title = m.kind === "transfer" ? `${m.accountName} → ${m.toAccountName}` : m.conceptName ?? (m.kind === "ajuste" ? "Ajuste" : "—");
+  const v = signed(m);
+  return (
+    <li>
+      <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
+        <span class="grow">
+          <span class="title">{title}</span>
+          <span class="sub">{m.kind === "transfer" ? "Entre cuentas" : m.accountName}{m.note ? ` · ${m.note}` : ""}</span>
+        </span>
+        <span class="money">
+          <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
+            {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
+          </span>
+          {m.status === "previsto" && <span class="badge gray">previsto</span>}
+          {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
+            : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}
+        </span>
+      </button>
+    </li>
   );
 }
