@@ -109,8 +109,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
           <span class="sr-only">Estado</span>
           <select class="input" value={f.status} onChange={(e) => set({ status: e.currentTarget.value })}>
             <option value="">Estado: todos</option>
-            <option value="real">Solo real</option>
-            <option value="previsto">Solo previsto</option>
+            <option value="real">Solo hechos</option>
+            <option value="previsto">Solo pendientes</option>
           </select>
         </label>
         {!accountId && <label>
@@ -170,7 +170,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                             </span>
                             <span class="money">
                               <span class="neg" style={{ display: "block" }}>{formatMoney(-m.amountCents, m.currency)}</span>
-                              {m.status === "previsto" && <span class="badge gray">previsto</span>}
+                              {m.status === "previsto" && <span class="badge gray">por pagar</span>}
                             </span>
                           </button>
                         </li>
@@ -204,7 +204,7 @@ function MovementRow({ m, inAccount }: { m: Movement; inAccount: boolean }) {
             {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
           </span>
           {m.kind === "gasto" && m.myShareCents !== null && m.myShareCents !== m.amountCents && <span class="badge">tu parte {formatMoney(m.myShareCents, m.currency)}</span>}
-          {m.status === "previsto" && <span class="badge gray">previsto</span>}
+          {m.status === "previsto" && <span class="badge gray">{m.kind === "ingreso" ? "por cobrar" : "por pagar"}</span>}
           {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
             : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}
         </span>

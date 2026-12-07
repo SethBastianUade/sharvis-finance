@@ -264,7 +264,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const extras = [
     kind === "gasto" && shareOn && "Compartido",
     !e && repeat !== "none" && (repeat === "monthly" ? "Todos los meses" : `${months} meses`),
-    status === "previsto" && "Previsto",
+    status === "previsto" && (kind === "ingreso" ? "Por cobrar" : "Por pagar"),
     note.trim() && "Nota",
   ].filter(Boolean);
   const amountCls = kind === "gasto" ? "neg" : kind === "ingreso" ? "pos" : "";
@@ -399,8 +399,8 @@ export function Cargar({ editId }: { editId: number | null }) {
           )}
           {errOf("fecha")}
           {scope === "future" && <p class="muted hint">La fecha solo se cambia de a un movimiento.</p>}
-          {validDate && date > t && status === "previsto" && !statusTouched && <p class="muted hint">Se guarda como previsto (fecha futura).</p>}
-          {validDate && date > t && status === "real" && <p class="muted hint">Se guarda como real aunque la fecha sea futura.</p>}
+          {validDate && date > t && status === "previsto" && !statusTouched && <p class="muted hint">Queda como pendiente porque la fecha es futura.</p>}
+          {validDate && date > t && status === "real" && <p class="muted hint">Queda como hecho aunque la fecha sea futura.</p>}
         </div>
 
         {!e && kind === "gasto" && isCard && (
@@ -464,8 +464,8 @@ export function Cargar({ editId }: { editId: number | null }) {
           <div class="field">
             <span id="st-l">Estado</span>
             <div class="seg" role="group" aria-labelledby="st-l">
-              <button type="button" aria-pressed={status === "real"} onClick={() => (setStatus("real"), setStatusTouched(true))}>Real</button>
-              <button type="button" aria-pressed={status === "previsto"} onClick={() => (setStatus("previsto"), setStatusTouched(true))}>Previsto</button>
+              <button type="button" aria-pressed={status === "real"} onClick={() => (setStatus("real"), setStatusTouched(true))}>Hecho</button>
+              <button type="button" aria-pressed={status === "previsto"} onClick={() => (setStatus("previsto"), setStatusTouched(true))}>{kind === "ingreso" ? "Por cobrar" : "Por pagar"}</button>
             </div>
           </div>
 

@@ -156,9 +156,11 @@ button.item:active { background: rgba(140, 170, 255, 0.05); }
 .sub { display: block; font-size: var(--fs-small); color: var(--muted); }
 .money { text-align: right; font-size: var(--fs-money); font-weight: 500; white-space: nowrap; }
 /* Status tags: mono text in the carousel's accents, no pills. */
-.badge { display: inline-block; margin: 3px 0 0 8px; font-size: var(--fs-tiny); font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--accent-2); }
+.badge { display: inline-block; margin: 3px 0 0 8px; font-size: var(--fs-tiny); font-weight: 500; letter-spacing: .01em; color: var(--accent-2); }
 .badge.gray { color: var(--violet); }
 .badge.red { color: var(--neg); }
+.badge.red::before { content: "● "; }
+.badge.pos { color: var(--pos); }
 .badge.infl { color: var(--amber); }
 .totals { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .totals > div { padding: 14px 0; }
@@ -220,8 +222,7 @@ details.settings[open] { padding-bottom: 16px; }
 /* Agenda */
 .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-head .sub { white-space: nowrap; }
-.overdue { border-left: 2px solid var(--neg); padding-left: 12px; }
-.overdue h2 { color: var(--neg); }
+.overdue h2 { color: var(--neg); font-family: var(--font-ui); font-size: var(--fs-h2); text-transform: none; }
 /* "Omitido · Deshacer" above the bottom nav. */
 /* Cargar: no nav; the save bar sticks to the bottom instead. */
 .screen.entry { padding-bottom: 0; display: flex; flex-direction: column; }

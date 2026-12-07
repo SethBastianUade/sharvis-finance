@@ -78,15 +78,14 @@ type OnOpen = (line: Line, today: string) => void;
 
 function Badges({ line }: { line: Line }) {
   const r = line.rows[0]!;
+  // Future items need no badge: being in the agenda already means "por pagar / por cobrar".
   return (
     <>
-      {line.overdue && <span class="badge red">vencido</span>}
+      {line.overdue && <span class="badge red">Vencido</span>}
       {line.type === "statement" ? (
-        line.paid ? <span class="badge">pagado</span> : line.pending && !line.overdue && <span class="badge gray">pendiente</span>
+        line.paid && <span class="badge pos">Pagado ✓</span>
       ) : (
         <>
-          {!line.overdue && r.virtual && <span class="badge gray">estimado</span>}
-          {!line.overdue && !r.virtual && r.status === "previsto" && <span class="badge gray">previsto</span>}
           {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
           {r.nominalCents !== undefined && <InflTag missing={r.inflationMissing} />}
         </>
@@ -112,6 +111,7 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
       <span class="money">
         <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
           {/* A paid statement no longer affects the balance (effect 0): show its total, not the first purchase. */}
+          {line.type === "movement" && r.virtual && <span aria-label="estimado">≈ </span>}
           {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? (statement ? line.totalCents ?? r.amountCents : r.amountCents) : v)}
         </span>
         <Badges line={line} />
@@ -227,17 +227,17 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
       </div>
       {due.firstNegative && (
         <p class="error" role="status" style={{ marginTop: 10 }}>
-          {due.firstNegative === "vencidos" ? "Con lo vencido sin confirmar ya quedás en negativo." : `El ${dayLabel(due.firstNegative, t).toLowerCase()} quedás en negativo.`}
+          {due.firstNegative === "vencidos" ? "Con lo vencido ya quedás en negativo." : `El ${dayLabel(due.firstNegative, t).toLowerCase()} quedás en negativo.`}
         </p>
       )}
 
       {due.overdue.length > 0 && (
         <section class="day overdue" aria-labelledby="vencidos">
           <div class="day-head">
-            <h2 id="vencidos">Vencidos sin confirmar</h2>
+            <h2 id="vencidos">Vencido</h2>
             <span class="neg">{formatMoney(due.pendienteCents)}</span>
           </div>
-          <p class="muted" style={{ margin: "0 0 6px" }}>No están en tu saldo hasta que los confirmes; se cuentan como si pasaran hoy.</p>
+          <p class="muted" style={{ margin: "0 0 6px" }}>Todavía no están en tu saldo. Confirmá o reprogramá cada uno.</p>
           <Lines lines={due.overdue} today={t} names={names} onOpen={onOpen} />
         </section>
       )}
@@ -379,7 +379,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
             <div><span class="sub">Sale</span><strong>{formatMoney(b.outCents)}</strong></div>
             <div><span class="sub">Queda</span><strong class={b.endCents < 0 ? "neg" : undefined}>{formatMoney(b.endCents)}</strong></div>
           </div>
-          {b.pendingCents !== 0 && <p class="muted" style={{ margin: "8px 0 0" }}>Incluye vencidos sin confirmar, contados hoy: <span class="neg">{formatMoney(b.pendingCents)}</span></p>}
+          {b.pendingCents !== 0 && <p class="muted" style={{ margin: "8px 0 0" }}>Incluye lo vencido, contado hoy: <span class="neg">{formatMoney(b.pendingCents)}</span></p>}
           {b.lines.length > 0 && (
             <details style={{ marginTop: 6 }}>
               <summary class="sub">Ver movimientos ({b.lines.length})</summary>

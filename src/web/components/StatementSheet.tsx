@@ -52,17 +52,16 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
               <span class="sub">
                 compra {shortDate(r.date)}
                 {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
-                {r.status !== "real" && <span class="badge gray">{r.virtual ? "estimado" : "previsto"}</span>}
               </span>
             </span>
-            <span class="money">{formatMoney(r.kind === "ingreso" ? r.amountCents : -r.amountCents)}</span>
+            <span class="money">{r.virtual && <span aria-label="estimado">≈ </span>}{formatMoney(r.kind === "ingreso" ? r.amountCents : -r.amountCents)}</span>
           </li>
         ))}
       </ul>
       <div class="totals" style={{ borderTop: 0 }}>
         <div><span class="sub">Total del resumen</span><strong>{formatMoney(line.totalCents ?? Math.abs(line.effectCents))}</strong></div>
         <div>
-          <span class="sub">{paid ? "Pagado" : "Pendiente"}</span>
+          <span class="sub">{paid ? "Pagado" : "Por pagar"}</span>
           <strong class={paid ? "pos" : "debt"}>{paid ? "✓" : formatMoney(outstanding)}</strong>
         </div>
       </div>

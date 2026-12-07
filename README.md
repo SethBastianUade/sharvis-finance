@@ -157,7 +157,7 @@ Qué hace:
 
 ## Agenda: vencimientos y semana a semana
 
-Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldos y la proyección de Inicio: **en el saldo está solo lo confirmado (`real`)**; lo previsto cuya fecha ya pasó es un *vencido* que todavía no está en el saldo, y se cuenta como si pasara hoy.
+Una pestaña del menú con dos vistas. Las dos usan la misma regla que los saldos y la proyección de Inicio: **en el saldo está solo lo confirmado (`real`)**; lo previsto cuya fecha ya pasó es un *vencido* que todavía no está en el saldo, y se cuenta como si pasara hoy. En pantalla los estados son tres: **Hecho ✓** (`real`), **Por pagar / Por cobrar** (`previsto` futuro, sin etiqueta en Agenda) y **Vencido** (`previsto` con fecha pasada, en rojo); "≈" antes de un monto marca un estimado de una serie mensual.
 
 - **Vencimientos.** Arriba, los vencidos sin confirmar y su total pendiente. Después, todo lo que vence de hoy a fin del mes que viene, agrupado por día y con el Disponible que queda después de cada uno; se marca el primer día en negativo.
   - **Confirmar** (tocando el movimiento) lo pasa a real; antes se puede corregir el monto, la fecha y la cuenta. **Omitir** lo marca como que no pasó: deja de estar pendiente y sale de la proyección.
