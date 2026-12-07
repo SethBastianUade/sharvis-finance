@@ -274,7 +274,8 @@ export function Cargar({ editId }: { editId: number | null }) {
           </label>
           <div class="amount-row">
             <span class="cur">{cur === "USD" ? "US$" : "$"}</span>
-            <span class="amount-fit">
+            {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
+            <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((46 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
               <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} {...invalid("importe")} />
             </span>
