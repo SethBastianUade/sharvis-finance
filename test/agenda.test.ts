@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueItems, historyDays, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
+import { currentMonth, dueItems, historyDays, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
 import { expandSeries, skipKey, statementKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
@@ -146,5 +146,34 @@ describe("historyDays", () => {
       ["2026-11-10", 2, 51000], // the payment leaves the bank; the paid statement weighs nothing
     ]);
     expect([h.inCents, h.outCents, h.endCents]).toEqual([50000, 9000, 51000]);
+  });
+});
+
+describe("currentMonth", () => {
+  it("joins what happened with what is coming, without listing or counting pending lines twice", () => {
+    const past = [
+      row({ cashDate: "2026-12-02", kind: "ingreso", conceptKind: "ingreso", amountCents: 50000 }),
+      row({ cashDate: "2026-12-03", amountCents: 3000, status: "previsto" }), // overdue: lives in Vencimientos
+      row({ cashDate: "2026-12-07", amountCents: 1000 }), // today, confirmed
+    ];
+    const h = historyDays(past, accounts, 10000, "2026-12-07");
+    const coming = [
+      row({ cashDate: "2026-12-07", amountCents: 500, status: "previsto" }), // today, pending
+      row({ cashDate: "2026-12-20", amountCents: 2000, status: "previsto" }),
+      row({ cashDate: "2027-01-05", amountCents: 4000, status: "previsto" }),
+    ];
+    const due = dueItems([past[1]!, ...coming], accounts, h.endCents, "2026-12-07", "2027-01-31");
+    const m = currentMonth(h, due.days, "2026-12", h.endCents + due.pendienteCents);
+    expect(m.days.map((d) => [d.date, d.lines.length, d.done, d.balanceCents])).toEqual([
+      ["2026-12-02", 1, true, 60000],
+      ["2026-12-07", 2, false, 55500], // 59000 real − 3000 overdue counted today − 500 pending today
+      ["2026-12-20", 1, false, 53500],
+    ]);
+    expect([m.inCents, m.outCents, m.endCents]).toEqual([50000, 3500, 53500]);
+  });
+
+  it("closes on the pending start when nothing else is due this month", () => {
+    const h = historyDays([row({ cashDate: "2026-12-01", amountCents: 1000 })], accounts, 5000, "2026-12-07");
+    expect(currentMonth(h, [], "2026-12", 4000).endCents).toBe(4000);
   });
 });

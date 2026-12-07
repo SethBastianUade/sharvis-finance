@@ -196,3 +196,30 @@ export function historyDays(rows: AgendaRow[], accounts: AccountRow[], openingCe
   }
   return { days, inCents, outCents, endCents: bal };
 }
+
+/**
+ * The current month as one list: what already happened (`history`, day 1 through today) followed by what is still
+ * coming (`dueDays` in that month). Pending lines are dropped from the history side because Vencimientos lists them
+ * (overdue block, or today's pending day), so nothing is shown or counted twice. Days carry a `done` flag for the UI.
+ * `startCents` is where the pending side starts (Disponible today plus overdue pending), used when nothing else is due.
+ */
+export function currentMonth<D extends { date: string; lines: { pending: boolean; effectCents: number }[]; balanceCents: number }>(
+  history: { days: D[]; inCents: number; outCents: number },
+  dueDays: D[],
+  ym: string,
+  startCents: number,
+): { days: (D & { done: boolean })[]; inCents: number; outCents: number; endCents: number } {
+  const days: (D & { done: boolean })[] = history.days
+    .map((d) => ({ ...d, lines: d.lines.filter((l) => !l.pending), done: true }))
+    .filter((d) => d.lines.length);
+  let inCents = history.inCents, outCents = history.outCents;
+  for (const d of dueDays.filter((d) => d.date.startsWith(ym))) {
+    for (const l of d.lines) l.effectCents > 0 ? (inCents += l.effectCents) : (outCents -= l.effectCents);
+    const last = days[days.length - 1];
+    // Today can hold both confirmed and pending lines: one day row, with the balance after the pending ones.
+    if (last?.date === d.date) days[days.length - 1] = { ...d, lines: [...last.lines, ...d.lines], done: false };
+    else days.push({ ...d, done: false });
+  }
+  const ahead = dueDays.filter((d) => d.date.startsWith(ym));
+  return { days, inCents, outCents, endCents: ahead.length ? ahead[ahead.length - 1]!.balanceCents : startCents };
+}

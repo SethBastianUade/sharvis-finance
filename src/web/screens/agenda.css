@@ -35,3 +35,7 @@
 .ag-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .ag-range .btn { min-height: 44px; }
 .ag-range .link { min-height: 44px; padding: 0 4px; }
+/* Current month: days that already happened read quieter than what is still coming; today stands out. */
+.day.done .title { color: var(--label); }
+.day.done h3 { color: var(--accent-2); }
+.day.today h3 { color: var(--ink); font-weight: 600; }

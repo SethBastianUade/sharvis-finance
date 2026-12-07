@@ -3,6 +3,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
 import { addMonth, monthRange } from "../../shared/dates";
+import { currentMonth } from "../../shared/agenda";
 import { usePath } from "../router";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
@@ -152,7 +153,8 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   const [past, setPast] = useState<History[]>([]);
   const [error, setError] = useState("");
   const cur = due?.today.slice(0, 7) ?? null;
-  // By default the current and the next month; "desde" adds past months (history), "hasta" more months ahead.
+  // By default the whole current month (history through today plus what is coming) and the next one; "desde" adds
+  // past months, "hasta" more months ahead.
   const desde = param("desde"), hasta = param("hasta");
   useEffect(() => {
     let live = true;
@@ -161,15 +163,17 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   }, [hasta]);
   useEffect(() => {
     let live = true;
-    if (!cur || !desde || desde >= cur) return setPast([]);
+    if (!cur) return;
     const months: string[] = [];
-    for (let m = desde; m <= cur; m = addMonth(m, 1)) months.push(m);
+    for (let m = desde && desde < cur ? desde : cur; m <= cur; m = addMonth(m, 1)) months.push(m);
     Promise.all(months.map((m) => api<History>(`/agenda/history?month=${m}`))).then((r) => live && setPast(r), (e) => live && setError(errText(e)));
     return () => void (live = false);
   }, [desde, cur]);
   if (error) return <p class="error" role="alert">{error}</p>;
-  if (!due) return null;
+  const curHist = past.find((h) => h.month === cur);
+  if (!due || !curHist) return null;
   const t = due.today;
+  const month = currentMonth(curHist, due.days, cur!, due.openingCents + due.pendienteCents);
   const lastShown = due.until.slice(0, 7);
   const firstShown = desde && desde < t.slice(0, 7) ? desde : t.slice(0, 7);
   const expanded = (desde && desde < t.slice(0, 7)) || (hasta && hasta > addMonth(t.slice(0, 7), 1));
@@ -179,14 +183,14 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         <button class="btn secondary" onClick={() => setRange(addMonth(firstShown, -1), hasta)}>‹ Ver {monthName(addMonth(firstShown, -1)).toLowerCase()}</button>
         {expanded && <button class="link" onClick={() => setRange(null, null)}>Volver a hoy</button>}
       </div>
-      {past.map((h) => (
+      {past.filter((h) => h.month !== cur).map((h) => (
         <section class="ag-month ag-past" key={h.month} aria-labelledby={`p-${h.month}`}>
           <header class="ag-month-head">
-            <h2 id={`p-${h.month}`}>{monthName(h.month)}{h.month === t.slice(0, 7) && <span class="muted"> · hasta hoy</span>}</h2>
+            <h2 id={`p-${h.month}`}>{monthName(h.month)}</h2>
             <p class="ag-month-sum">
               <span>Entró <b class="pos">{formatMoney(h.inCents)}</b></span>
               <span>Salió <b>{formatMoney(h.outCents)}</b></span>
-              <span>{h.month === t.slice(0, 7) ? "Hoy" : "Quedó al cierre"} <b class={h.endCents < 0 ? "neg" : undefined}>{formatMoney(h.endCents)}</b></span>
+              <span>Quedó al cierre <b class={h.endCents < 0 ? "neg" : undefined}>{formatMoney(h.endCents)}</b></span>
             </p>
           </header>
           {h.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos.</p>}
@@ -223,7 +227,31 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         </section>
       )}
 
-      {byMonth(due.days).map((m) => (
+      <section class="ag-month" aria-labelledby={`m-${cur}`}>
+        <header class="ag-month-head">
+          <h2 id={`m-${cur}`}>{monthName(cur!)}</h2>
+          <p class="ag-month-sum">
+            <span>Entra <b class="pos">{formatMoney(month.inCents)}</b></span>
+            <span>Sale <b>{formatMoney(month.outCents)}</b></span>
+            <span>Queda al cierre <b class={month.endCents < 0 ? "neg" : undefined}>{formatMoney(month.endCents)}</b></span>
+          </p>
+        </header>
+        {month.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos este mes.</p>}
+        {month.days.map((d) => (
+          <section class={`day${d.done ? " done" : ""}${d.date === t ? " today" : ""}`} key={d.date}>
+            <div class="day-head">
+              <h3>{d.done && <span aria-hidden="true">✓ </span>}{dayLabel(d.date, t)}</h3>
+              <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
+                {d.done ? "Quedó" : "Queda"} {formatMoney(d.balanceCents)}
+                {d.date === due.firstNegative && <span class="badge red">negativo</span>}
+              </span>
+            </div>
+            <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+          </section>
+        ))}
+      </section>
+
+      {byMonth(due.days.filter((d) => !d.date.startsWith(cur!))).map((m) => (
         <section class="ag-month" key={m.ym} aria-labelledby={`m-${m.ym}`}>
           <header class="ag-month-head">
             <h2 id={`m-${m.ym}`}>{monthName(m.ym)}</h2>
@@ -247,7 +275,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
           ))}
         </section>
       ))}
-      {due.days.length === 0 && due.overdue.length === 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+      {due.days.length === 0 && due.overdue.length === 0 && month.days.length > 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
       <div class="ag-range">
         <button class="btn secondary" onClick={() => setRange(desde, addMonth(lastShown, 1))}>Ver {monthName(addMonth(lastShown, 1)).toLowerCase()} ›</button>
       </div>
