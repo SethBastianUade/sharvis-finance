@@ -157,20 +157,39 @@ export interface MonthSummary {
   month: string;
   ingresosCents: number;
   reintegrosCents: number;
+  /** "Consumiste": what you bought this month (purchase date; a purchase in cuotas counts whole), your share. */
+  consumisteCents: number;
+  /** "Pagás": what leaves your accounts this month (cash date; each cuota on its due date), your share. */
   gastosMyShareCents: number;
   gastosCashCents: number;
   essentialMyShareCents: number;
+  /** Where you consumed this month: by purchase date, like `consumisteCents`. */
   groups: GroupTotal[];
   /** Ingresos + reintegros − gastos (cash), like the spreadsheet's monthly result. Transfers and ajustes don't count. */
   netCents: number;
 }
 
-/** Real and previsto rows, by cash month (shifted by `appliesNextMonth`). */
+/**
+ * The one definition of a month's numbers, used by every screen. Real and previsto rows; gastos count only your share.
+ * Ingresos, reintegros and "Pagás" go by cash month (shifted by `appliesNextMonth`); "Consumiste" and the groups go by
+ * purchase date. Transfers (card statement payments included) and ajustes never count, so cuotas aren't counted twice.
+ */
 export function monthlySummary(rows: SummaryRow[], month: string): MonthSummary {
-  const s: MonthSummary = { month, ingresosCents: 0, reintegrosCents: 0, gastosMyShareCents: 0, gastosCashCents: 0, essentialMyShareCents: 0, groups: [], netCents: 0 };
+  const s: MonthSummary = { month, ingresosCents: 0, reintegrosCents: 0, consumisteCents: 0, gastosMyShareCents: 0, gastosCashCents: 0, essentialMyShareCents: 0, groups: [], netCents: 0 };
   const groups = new Map<number, GroupTotal>();
   for (const r of rows) {
-    if (r.currency !== "ARS" || summaryMonth(r) !== month) continue;
+    if (r.currency !== "ARS") continue;
+    if (r.kind === "gasto" && r.date.slice(0, 7) === month) {
+      const mine = r.myShareCents ?? r.amountCents;
+      s.consumisteCents += mine;
+      if (r.groupId !== null) {
+        const g = groups.get(r.groupId) ?? { groupId: r.groupId, name: r.groupName ?? "", essential: r.essential, myShareCents: 0, cashCents: 0 };
+        g.myShareCents += mine;
+        g.cashCents += r.amountCents;
+        groups.set(r.groupId, g);
+      }
+    }
+    if (summaryMonth(r) !== month) continue;
     if (r.kind === "ingreso") {
       if (r.conceptKind === "reintegro") s.reintegrosCents += r.amountCents;
       else s.ingresosCents += r.amountCents;
@@ -179,12 +198,6 @@ export function monthlySummary(rows: SummaryRow[], month: string): MonthSummary 
       s.gastosMyShareCents += mine;
       s.gastosCashCents += r.amountCents;
       if (r.essential) s.essentialMyShareCents += mine;
-      if (r.groupId !== null) {
-        const g = groups.get(r.groupId) ?? { groupId: r.groupId, name: r.groupName ?? "", essential: r.essential, myShareCents: 0, cashCents: 0 };
-        g.myShareCents += mine;
-        g.cashCents += r.amountCents;
-        groups.set(r.groupId, g);
-      }
     }
   }
   s.groups = [...groups.values()].sort((a, b) => b.myShareCents - a.myShareCents);

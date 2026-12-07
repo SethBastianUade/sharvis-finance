@@ -27,6 +27,9 @@ export interface Summary {
     gastoPrevCents: number;
     gastoChangeBp: number | null;
     gastoRealChangeBp: number | null;
+    consumisteCents: number;
+    consumoChangeBp: number | null;
+    consumoRealChangeBp: number | null;
     cpi: { pctBp: number; kind: "real" | "rem" } | null;
     ingresosCents: number;
     finDeMes: { cents: number; kind: "real" | "proyectado" };
@@ -37,6 +40,7 @@ export interface Summary {
   summary: {
     ingresosCents: number;
     reintegrosCents: number;
+    consumisteCents: number;
     gastosMyShareCents: number;
     gastosCashCents: number;
     essentialMyShareCents: number;

@@ -9,6 +9,7 @@ import { ProjectionChart } from "./Proyeccion";
 import { Loading, Sk, SkBars, SkChart, SkTotals } from "../components/Skeleton";
 import { coverageText, runsOutText } from "./Cobertura";
 import { convProjection, RealTag, RealToggle, useRealView } from "../real";
+import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -51,7 +52,7 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
     : [];
   return [
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
-    { title: `Gasto de\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Mi parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}` },
+    { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}` },
     { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}` },
     { title: `Te queda en\n${long(m)}`, cents: c(k.finDeMes.cents, m), footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
     ...runway,
@@ -189,7 +190,7 @@ function KpiList({ items }: { items: Kpi[] }) {
 function Patrimonio({ s }: { s: Summary }) {
   const k = s.kpis;
   const total = k.disponibleCents + k.invertidoCents + k.prestadoCents;
-  const real = k.gastoRealChangeBp;
+  const real = k.consumoRealChangeBp;
   return (
     <section class="card">
       <h2>Tu patrimonio hoy</h2>
@@ -205,7 +206,7 @@ function Patrimonio({ s }: { s: Summary }) {
       {real !== null && (
         <p class="muted" style={{ marginBottom: 0 }}>
           {capital(long(s.month))} vs. {long(addMonth(s.month, -1))}, ajustado por inflación:{" "}
-          <strong class={real > 0 ? "neg" : "pos"}>gastaste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
+          <strong class={real > 0 ? "neg" : "pos"}>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
         </p>
       )}
     </section>
@@ -220,6 +221,7 @@ function MonthSummary({ s }: { s: Summary }) {
   const t = {
     ...s.summary,
     ingresosCents: c(s.summary.ingresosCents, m), gastosMyShareCents: c(s.summary.gastosMyShareCents, m), reintegrosCents: c(s.summary.reintegrosCents, m),
+    consumisteCents: c(s.summary.consumisteCents, m),
     netCents: c(s.summary.netCents, m), gastosCashCents: c(s.summary.gastosCashCents, m),
     groups: s.summary.groups.map((g) => ({ ...g, myShareCents: c(g.myShareCents, m), cashCents: c(g.cashCents, m) })),
   };
@@ -245,14 +247,19 @@ function MonthSummary({ s }: { s: Summary }) {
     <section class="card">
       <h2>Resumen de {long(s.month)} <RealTag month={m} /></h2>
       <div class="totals">
+        <div><span class="sub">Consumiste</span><strong>{formatMoney(t.consumisteCents)}</strong></div>
+        <div><span class="sub">Pagás</span><strong>{formatMoney(t.gastosMyShareCents)}</strong></div>
         <div><span class="sub">Ingresos</span><strong class="pos">{formatMoney(t.ingresosCents)}</strong></div>
-        <div><span class="sub">Gastos (mi parte)</span><strong>{formatMoney(t.gastosMyShareCents)}</strong></div>
-        <div><span class="sub">Reintegros</span><strong>{formatMoney(t.reintegrosCents)}</strong></div>
         <div><span class="sub">Resultado</span><strong class={t.netCents < 0 ? "neg" : "pos"}>{formatMoney(t.netCents)}</strong></div>
       </div>
-      {t.gastosCashCents !== t.gastosMyShareCents && (
-        <p class="muted" style={{ margin: "8px 0 0" }}>Pagado en total (incluye la parte de otros): {formatMoney(t.gastosCashCents)}</p>
+      <SpendHelp />
+      {(t.reintegrosCents > 0 || t.gastosCashCents !== t.gastosMyShareCents) && (
+        <p class="muted" style={{ margin: "4px 0 0" }}>
+          {t.reintegrosCents > 0 && <>Reintegros: {formatMoney(t.reintegrosCents)}. </>}
+          {t.gastosCashCents !== t.gastosMyShareCents && <>Sale en total, con la parte de otros: {formatMoney(t.gastosCashCents)}.</>}
+        </p>
       )}
+      {t.groups.length > 0 && <h3 class="sub" style={{ margin: "14px 0 0" }}>En qué consumiste</h3>}
       {block("Esenciales", essential)}
       {block("No esenciales", other)}
       {t.groups.length === 0 && <p class="muted">Sin gastos este mes.</p>}

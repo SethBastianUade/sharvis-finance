@@ -73,7 +73,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` |
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
-| `GET /summary?month=YYYY-MM` | Indicadores de Inicio y resumen del mes por grupo (esencial / no esencial) |
+| `GET /summary?month=YYYY-MM[&accountId=]` | Indicadores de Inicio y resumen del mes (Consumiste, Pagás, Ingresos, grupos); con `accountId`, solo los movimientos de esa cuenta |
 | `GET /projection?months=12` | Lo que queda cada mes por separado (nominal): `{months:[{month, ingresosCents, egresosCents, cardDuesCents, netCents, negative}]}` |
 | `GET /runway` | "Te alcanza hasta": Disponible de hoy, nivel esencial, mes a mes a 24 meses (`months`), primer mes en negativo (`runsOutMonth`) y meses de cobertura sin cobrar (`coverageMonths`, `coverageDate`) |
 | `GET /balances` | Saldo de cada cuenta, deuda y próximo vencimiento de cada tarjeta, Disponible total, lo que falta pagar de tarjetas y lo que queda después |
@@ -280,10 +280,14 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
 - **Cierre de tarjeta por regla, corregible por resumen.** Muchos bancos no cierran un día fijo: por ejemplo, cierran el último jueves del mes y vencen unos días después (8 la Visa, 13 la Amex). Cada tarjeta guarda esa regla (`closing_day`, `closing_weekday`, `due_offset_days`) y [`src/shared/cards.ts`](src/shared/cards.ts) calcula de ahí el cierre y vencimiento de cada mes; con día de la semana, el cierre es el último de ese día en el mes (nunca pasa al mes siguiente) y `closing_day` no se usa. Cuando el resumen real trae otras fechas, se cargan en Ajustes → Próximos resúmenes (tabla `card_statements`), y al guardar se recalcula el `cash_date` de todos los movimientos de esa tarjeta y se reescriben solo los que cambian. Una compra entra al primer resumen que cierra ese día o después.
 - **El import genera SQL en lugar de llamar a la API.** Son unas 600 filas: por la API serían cientos de requests (cada uno con su sesión, su validación y su propio límite de 10 ms de CPU) y no habría forma de volver atrás si se corta a la mitad. Un `.sql` se aplica de una vez con `wrangler d1 execute`, entra holgado en el límite de 100.000 filas escritas por día, se puede leer y diffear antes de aplicarlo y es reproducible: la misma planilla y el mismo mapeo dan el mismo archivo. Es lo que en Spring sería un script de Flyway con datos en vez de un `CommandLineRunner` que llama a los services.
 - **Resumen por mes, saldo por fecha de pago.**
-  - El resumen mensual (Inicio) sigue a la planilla: cada movimiento cuenta en el mes de su `cash_date`, así que las compras con tarjeta caen en el mes en que vence el resumen.
+  - El resumen mensual (Inicio) sigue a la planilla para ingresos, "Pagás" y el resultado: cada movimiento cuenta en el mes de su `cash_date`, así que las compras con tarjeta caen en el mes en que vence el resumen.
   - Los conceptos marcados "cuenta el mes siguiente" (el sueldo cobrado a fin de mes) se corren un mes: el sueldo de noviembre aparece en el resumen de diciembre, que es el mes que paga.
   - Los saldos (Disponible, Invertido, Prestado) no se corren: usan la fecha real.
-  - Gastos se muestra por "mi parte" y, aparte, por el total pagado.
+  - Los gastos del mes son dos números con una sola definición (`monthlySummary`), iguales en Inicio, Gastos, Movimientos y el detalle de cada cuenta:
+    - **Consumiste**: los gastos por fecha de compra (`date`). Una compra en cuotas cuenta entera el mes en que se hizo. Los grupos de Gastos y de Inicio siguen este número.
+    - **Pagás**: los gastos por mes de `cash_date`; cada cuota cuenta el mes en que vence su resumen.
+    - Los dos cuentan solo "mi parte", incluyen lo hecho y lo previsto (también las ocurrencias virtuales de los gastos mensuales) y dejan afuera transferencias (los pagos de resúmenes también, así una cuota no se cuenta dos veces), ajustes y reintegros, que se muestran aparte.
+    - El total pagado (con la parte de otros) se muestra aparte y es el que usa el resultado del mes y la Proyección ("Sale").
   - Ingresos excluye los reintegros, que se muestran por separado.
   - El resultado del mes es ingresos + reintegros − total pagado. Transferencias y ajustes no cuentan.
   - Por eso, en los meses con compras de terceros o devoluciones dentro de un resumen, el total pagado y los reintegros dan más que en la planilla, que los neteaba; "mi parte" y el resultado coinciden.

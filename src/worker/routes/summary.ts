@@ -202,13 +202,19 @@ export const summaryRoutes = new Hono<AppEnv>()
     const q = monthQ.safeParse(c.req.query("month"));
     if (!q.success) throw fail(400, "Mes inválido (AAAA-MM)");
     const month = q.data ?? current;
+    const acc = z.coerce.number().int().positive().optional().safeParse(c.req.query("accountId") || undefined);
+    if (!acc.success) throw fail(400, "Cuenta inválida");
     const d = db(c);
     const ctx = await context(d, uid(c));
     const { to } = monthRange(month);
     // Two months back: the previous month's summary can include salary paid the month before it.
     const from = `${addMonth(month, -2)}-01`;
-    const stored = await rows(d, ctx.userId, and(gte(m.cashDate, from), lte(m.cashDate, to)));
-    const all = ctx.adjust([...stored, ...ctx.virtual(to).filter((r) => r.cashDate >= from)], today);
+    // Plus rows bought this month or last one but paid later (cuotas), for "Consumiste".
+    const boughtFrom = `${addMonth(month, -1)}-01`;
+    const stored = await rows(d, ctx.userId, or(and(gte(m.cashDate, from), lte(m.cashDate, to)), and(gte(m.date, boughtFrom), lte(m.date, to))));
+    const virtual = ctx.virtual(monthRange(addMonth(month, 2)).to).filter((r) => (r.cashDate >= from && r.cashDate <= to) || (r.date >= boughtFrom && r.date <= to));
+    // Movimientos asks for one account's numbers (a card's "Consumiste en la tarjeta").
+    const all = ctx.adjust([...stored, ...virtual], today).filter((r) => acc.data === undefined || r.accountId === acc.data);
     const summary = monthlySummary(all, month);
     const previous = monthlySummary(all, addMonth(month, -1));
 
@@ -237,6 +243,9 @@ export const summaryRoutes = new Hono<AppEnv>()
         gastoPrevCents: previous.gastosMyShareCents,
         gastoChangeBp: previous.gastosMyShareCents > 0 ? Math.round((summary.gastosMyShareCents / previous.gastosMyShareCents - 1) * 10_000) : null,
         gastoRealChangeBp: realChangeBp(summary.gastosMyShareCents, previous.gastosMyShareCents, cpi?.pctBp ?? null),
+        consumisteCents: summary.consumisteCents,
+        consumoChangeBp: previous.consumisteCents > 0 ? Math.round((summary.consumisteCents / previous.consumisteCents - 1) * 10_000) : null,
+        consumoRealChangeBp: realChangeBp(summary.consumisteCents, previous.consumisteCents, cpi?.pctBp ?? null),
         cpi,
         ingresosCents: summary.ingresosCents,
         finDeMes: end,

@@ -1,4 +1,5 @@
-// Gastos del mes: "mi parte" against last month and inflation, split by group; a group opens its own movements.
+// Gastos del mes: what you consumed (by purchase date) against last month and inflation, split by group, plus what you
+// pay this month; a group opens its own movements.
 import { useEffect, useState } from "preact/hooks";
 import { addMonth } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
@@ -6,6 +7,7 @@ import { api, errText, type GroupTotal, type Movement, type Summary } from "../a
 import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
 import { Loading, Sk, SkFigure, SkList, SkTotals } from "../components/Skeleton";
+import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
@@ -39,6 +41,7 @@ export function Gastos() {
   const t = s && {
     ...s.summary,
     gastosMyShareCents: v.c(s.summary.gastosMyShareCents, s.month), gastosCashCents: v.c(s.summary.gastosCashCents, s.month),
+    consumisteCents: v.c(s.summary.consumisteCents, s.month),
     groups: s.summary.groups.map((g) => ({ ...g, myShareCents: v.c(g.myShareCents, s.month), cashCents: v.c(g.cashCents, s.month) })),
   };
 
@@ -71,32 +74,30 @@ export function Gastos() {
       {s && k && t && (
         <>
           <section style={{ marginTop: 18 }}>
-            <span class="eyebrow">Mi parte en {long(s.month)} <RealTag month={s.month} /></span>
-            <strong class="figure">{formatMoney(v.c(k.gastoCents, s.month))}</strong>
+            <span class="eyebrow">Consumiste en {long(s.month)} <RealTag month={s.month} /></span>
+            <strong class="figure">{formatMoney(t.consumisteCents)}</strong>
             <div class="totals">
               <div>
-                <span class="sub">Vs. {long(addMonth(s.month, -1))}</span>
-                <strong class={k.gastoChangeBp !== null && k.gastoChangeBp > 0 ? "neg" : "pos"}>{k.gastoChangeBp === null ? "—" : pct(k.gastoChangeBp)}</strong>
+                <span class="sub">Pagás en {long(s.month)}</span>
+                <strong>{formatMoney(t.gastosMyShareCents)}</strong>
               </div>
               <div>
-                <span class="sub">Inflación del mes{k.cpi?.kind === "rem" ? " (esperada)" : ""}</span>
-                <strong>{k.cpi ? pct(k.cpi.pctBp).replace("+", "") : "—"}</strong>
+                <span class="sub">Vs. {long(addMonth(s.month, -1))}</span>
+                <strong class={k.consumoChangeBp !== null && k.consumoChangeBp > 0 ? "neg" : "pos"}>{k.consumoChangeBp === null ? "—" : pct(k.consumoChangeBp)}</strong>
               </div>
             </div>
-            {k.gastoRealChangeBp !== null && (
-              <p class="muted" style={{ margin: "8px 0 0" }}>
-                Ajustado por inflación gastaste{" "}
-                <strong class={k.gastoRealChangeBp > 0 ? "neg" : "pos"}>{(Math.abs(k.gastoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.gastoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
+            <SpendHelp />
+            {k.consumoRealChangeBp !== null && (
+              <p class="muted" style={{ margin: "4px 0 0" }}>
+                Descontando la inflación{k.cpi ? ` (${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? ", esperada" : ""})` : ""} consumiste{" "}
+                <strong class={k.consumoRealChangeBp > 0 ? "neg" : "pos"}>{(Math.abs(k.consumoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.consumoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
                 que el mes anterior.
               </p>
             )}
-            {t.gastosCashCents !== t.gastosMyShareCents && (
-              <p class="muted" style={{ margin: "8px 0 0" }}>Pagado en total (incluye la parte de otros): <span class="num">{formatMoney(t.gastosCashCents)}</span></p>
-            )}
           </section>
 
-          <Block title="Esenciales" groups={t.groups.filter((g) => g.essential)} total={t.gastosMyShareCents} month={s.month} open={open} setOpen={setOpen} />
-          <Block title="No esenciales" groups={t.groups.filter((g) => !g.essential)} total={t.gastosMyShareCents} month={s.month} open={open} setOpen={setOpen} />
+          <Block title="Esenciales" groups={t.groups.filter((g) => g.essential)} total={t.consumisteCents} month={s.month} open={open} setOpen={setOpen} />
+          <Block title="No esenciales" groups={t.groups.filter((g) => !g.essential)} total={t.consumisteCents} month={s.month} open={open} setOpen={setOpen} />
           {t.groups.length === 0 && <p class="muted" style={{ marginTop: 24 }}>Sin gastos este mes.</p>}
 
           <p style={{ marginTop: 18 }}>
@@ -140,11 +141,11 @@ function Block({ title, groups, total, month, open, setOpen }: {
   );
 }
 
-/** Same month rule as the summary: by cash date, so card purchases show in the month they are paid. */
+/** Same month rule as the groups: by purchase date ("Consumiste"). */
 function GroupRows({ groupId, month }: { groupId: number; month: string }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
   const [error, setError] = useState("");
-  useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}&by=cash`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
+  useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
   if (error) return <LoadError msg={error} />;
   if (!rows) return <Loading><SkList n={2} style={{ borderTop: 0 }} /></Loading>;
   if (rows.length === 0) return <p class="muted">Sin movimientos cargados (puede ser un gasto mensual todavía no confirmado).</p>;

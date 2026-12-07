@@ -2,12 +2,13 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import { addMonths } from "../../shared/dates";
 import { groupInstallments } from "../../shared/entry";
 import { formatMoney } from "../../shared/money";
-import { api, errText, type Account, type Movement } from "../api";
+import { api, errText, type Account, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
 import { Loading, SkDays, SkTotals } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
 import { CardStatement } from "../components/CardStatement";
+import { SpendHelp } from "../components/SpendHelp";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Correcciones"]] as const;
@@ -46,6 +47,17 @@ export function Movimientos({ accountId }: { accountId?: string }) {
     api<Account[]>("/accounts").then(setAccounts, () => {});
   }, []);
 
+  // The month's numbers come from the same summary as Inicio and Gastos (one definition), for all accounts or this one.
+  const [sum, setSum] = useState<Summary["summary"] | null>(null);
+  useEffect(() => {
+    let live = true;
+    setSum(null);
+    const p = new URLSearchParams({ month: f.month });
+    if (f.accountId) p.set("accountId", f.accountId);
+    api<Summary>(`/summary?${p}`).then((r) => live && setSum(r.summary), () => {});
+    return () => void (live = false);
+  }, [f.month, f.accountId]);
+
   useEffect(() => {
     // Debounce the text search a little so each keystroke does not hit D1; drop answers to filters already left behind.
     let stale = false;
@@ -70,6 +82,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   const ars = (rows ?? []).filter((m) => m.currency === "ARS");
   const income = ars.filter((m) => m.kind === "ingreso").reduce((a, m) => a + m.amountCents, 0);
   const spent = ars.filter((m) => m.kind === "gasto").reduce((a, m) => a + (m.myShareCents ?? m.amountCents), 0);
+  // With a status filter or a search the summary no longer describes the list: show what is listed instead.
+  const listed = !!(f.status || f.q);
 
   const [y, mo] = f.month.split("-").map(Number) as [number, number];
   const shift = (n: number) => set({ month: addMonths(`${f.month}-01`, n).slice(0, 7) });
@@ -123,15 +137,24 @@ export function Movimientos({ accountId }: { accountId?: string }) {
       </div>
 
       <RealToggle />
-      {rows ? (
+      {rows && listed ? (
         <div class="totals">
-          {!isCard && <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>}
-          <div><span class="muted">Gastos (mi parte) <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(spent, f.month))}</strong></div>
+          {!isCard && <div><span class="muted">Ingresos listados <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>}
+          <div><span class="muted">Gastos listados (tu parte) <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(spent, f.month))}</strong></div>
         </div>
+      ) : rows && sum ? (
+        <>
+          <div class="totals">
+            <div><span class="muted">{isCard ? "Consumiste en la tarjeta" : "Consumiste"} <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(sum.consumisteCents, f.month))}</strong></div>
+            <div><span class="muted">Pagás <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(sum.gastosMyShareCents, f.month))}</strong></div>
+            {!isCard && <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(sum.ingresosCents, f.month))}</strong></div>}
+          </div>
+          <SpendHelp />
+        </>
       ) : !error && (
         <Loading>
           <SkTotals n={2} />
-          <SkDays days={2} rows={3} />
+          {!rows && <SkDays days={2} rows={3} />}
         </Loading>
       )}
 

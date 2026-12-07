@@ -83,6 +83,31 @@ describe("monthlySummary", () => {
   });
 });
 
+describe("Consumiste and Pagás", () => {
+  // A 6-cuota card purchase of 120.000 bought in Nov, due Dec–May; a shared 60.000 (mine 30.000); the Dec statement payment.
+  const cuotas = Array.from({ length: 6 }, (_, i) =>
+    row({ accountId: 4, date: "2026-11-20", cashDate: `${2026 + Math.floor((11 + i) / 12)}-${String(((11 + i) % 12) + 1).padStart(2, "0")}-04`, amountCents: 20_000, myShareCents: 20_000, status: i === 0 ? "real" : "previsto" }),
+  );
+  const rows = [
+    ...cuotas,
+    row({ date: "2026-11-25", cashDate: "2026-11-25", amountCents: 60_000, myShareCents: 30_000 }),
+    row({ kind: "transfer", accountId: 1, toAccountId: 4, date: "2026-12-05", cashDate: "2026-12-05", amountCents: 20_000, myShareCents: null, conceptKind: null }),
+    row({ date: "2026-12-09", cashDate: "2026-12-09", amountCents: 50_000, myShareCents: 50_000, status: "previsto" }),
+  ];
+  it("counts a cuotas purchase whole in the purchase month and each cuota on its due month", () => {
+    const nov = monthlySummary(rows, "2026-11"), dec = monthlySummary(rows, "2026-12"), jan = monthlySummary(rows, "2027-01");
+    expect(nov.consumisteCents).toBe(120_000 + 30_000);
+    expect(nov.gastosMyShareCents).toBe(30_000); // no cuota due in Nov
+    expect(dec.consumisteCents).toBe(50_000); // the planned (previsto) expense counts
+    expect(dec.gastosMyShareCents).toBe(20_000 + 50_000); // cuota 1 + the previsto; the statement payment doesn't add
+    expect(jan.consumisteCents).toBe(0);
+    expect(jan.gastosMyShareCents).toBe(20_000);
+  });
+  it("groups follow Consumiste", () => {
+    expect(monthlySummary(rows, "2026-11").groups.reduce((a, g) => a + g.myShareCents, 0)).toBe(150_000);
+  });
+});
+
 describe("expandSeries", () => {
   it("adds one previsto row per month after the last stored one, up to the horizon", () => {
     const last: SeriesRow = { ...row({ kind: "ingreso", date: "2026-11-30", cashDate: "2026-11-30", conceptKind: "ingreso" }), seriesId: 9, seriesIndex: 1, seriesTotal: null };
