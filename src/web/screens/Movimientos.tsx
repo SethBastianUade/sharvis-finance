@@ -7,6 +7,7 @@ import { navigate } from "../router";
 import { RealTag, RealToggle, useRealView } from "../real";
 import { Loading, SkDays, SkTotals } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
+import { CardStatement } from "../components/CardStatement";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Correcciones"]] as const;
@@ -39,6 +40,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   const v = useRealView();
   const set = (patch: Partial<typeof f>) => setF((s) => (accountId ? { ...s, ...patch } : (state = { ...s, ...patch })));
   const account = accountId ? accounts.find((a) => String(a.id) === accountId) : undefined;
+  const isCard = account?.kind === "tarjeta";
 
   useEffect(() => {
     api<Account[]>("/accounts").then(setAccounts, () => {});
@@ -92,6 +94,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         </div>
       </div>
 
+      {isCard && <CardStatement card={account!} accounts={accounts} onPaid={() => setF((s) => ({ ...s }))} />}
+
       <label class="sr-only" for="buscar">Buscar</label>
       <input id="buscar" class="input" style={{ marginTop: 12, height: 44 }} placeholder="Buscar concepto o nota" value={f.q} onInput={(e) => set({ q: e.currentTarget.value })} />
 
@@ -121,7 +125,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
       <RealToggle />
       {rows ? (
         <div class="totals">
-          <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>
+          {!isCard && <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>}
           <div><span class="muted">Gastos (mi parte) <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(spent, f.month))}</strong></div>
         </div>
       ) : !error && (
@@ -139,7 +143,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
           <h2>{dayLabel(day)}</h2>
           <ul class="list">
             {groupInstallments(items).map((it) => {
-              if (it.kind === "single") return <MovementRow key={it.row.id} m={it.row} />;
+              if (it.kind === "single") return <MovementRow key={it.row.id} m={it.row} inAccount={!!accountId} />;
               const first = it.rows[0]!;
               const expanded = open.has(it.seriesId);
               return (
@@ -147,7 +151,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                   <button class="item" aria-expanded={expanded} aria-controls={`cuotas-${it.seriesId}`} onClick={() => toggle(it.seriesId)}>
                     <span class="grow">
                       <span class="title">{first.conceptName ?? "—"}</span>
-                      <span class="sub">{first.accountName} · {first.seriesTotal} cuotas{first.note ? ` · ${first.note}` : ""}</span>
+                      <span class="sub">{accountId ? "" : `${first.accountName} · `}{first.seriesTotal} cuotas{first.note ? ` · ${first.note}` : ""}</span>
                     </span>
                     <span class="money">
                       <span class="neg" style={{ display: "block" }}>{formatMoney(-it.amountCents, first.currency)}</span>
@@ -183,15 +187,17 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   );
 }
 
-function MovementRow({ m }: { m: Movement }) {
+function MovementRow({ m, inAccount }: { m: Movement; inAccount: boolean }) {
   const title = m.kind === "transfer" ? `${m.accountName} → ${m.toAccountName}` : m.conceptName ?? (m.kind === "ajuste" ? "Ajuste" : "—");
   const v = signed(m);
+  const sub = [m.kind === "transfer" ? "Entre cuentas" : inAccount ? "" : m.accountName, m.note].filter(Boolean).join(" · ");
   return (
     <li>
       <button class="item" onClick={() => navigate(`/cargar/${m.id}`, m)}>
         <span class="grow">
           <span class="title">{title}</span>
-          <span class="sub">{m.kind === "transfer" ? "Entre cuentas" : m.accountName}{m.note ? ` · ${m.note}` : ""}</span>
+          {/* Inside an account's own detail its name would repeat on every row. */}
+          {sub && <span class="sub">{sub}</span>}
         </span>
         <span class="money">
           <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>

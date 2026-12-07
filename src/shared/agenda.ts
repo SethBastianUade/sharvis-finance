@@ -223,3 +223,31 @@ export function currentMonth<D extends { date: string; lines: { pending: boolean
   const ahead = dueDays.filter((d) => d.date.startsWith(ym));
   return { days, inCents, outCents, endCents: ahead.length ? ahead[ahead.length - 1]!.balanceCents : startCents };
 }
+
+export type StatementStatus = "pagado" | "abierto" | "vencido" | "cerrado";
+
+/** One card's statements from /agenda/due lines, with closing dates from the card's statement calendar (by due date). */
+export function cardStatements<L extends Pick<Line, "type" | "accountId" | "cashDate" | "paid">>(
+  lines: L[],
+  cardId: number,
+  today: IsoDate,
+  closingByDue: Map<IsoDate, IsoDate>,
+): { line: L; closing: IsoDate | null; status: StatementStatus }[] {
+  const seen = new Set<string>();
+  return lines
+    .filter((l) => l.type === "statement" && l.accountId === cardId && !seen.has(l.cashDate) && seen.add(l.cashDate))
+    .sort((a, b) => a.cashDate.localeCompare(b.cashDate))
+    .map((line) => {
+      const closing = closingByDue.get(line.cashDate) ?? null;
+      const status: StatementStatus = line.paid ? "pagado" : closing && closing > today ? "abierto" : line.cashDate < today ? "vencido" : "cerrado";
+      return { line, closing, status };
+    });
+}
+
+/** The statement to act on (the oldest unpaid one, else the next one still to come) and the one after it. */
+export function currentAndNext<S extends { status: StatementStatus; line: { cashDate: IsoDate } }>(list: S[], today: IsoDate): [S | null, S | null] {
+  const i = list.findIndex((s) => s.status !== "pagado");
+  const at = i >= 0 ? i : list.findIndex((s) => s.line.cashDate >= today);
+  if (at < 0) return [null, null];
+  return [list[at]!, list[at + 1] ?? null];
+}

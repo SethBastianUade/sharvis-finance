@@ -117,7 +117,12 @@ export function Cuentas() {
                       <span class="grow">
                         <span class="title">{c.name}</span>
                         <span class="sub">
-                          {c.nextDueDate ? <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></> : "sin vencimientos"}
+                          {c.nextDueDate ? (
+                            // The oldest unpaid statement: past its due date it is overdue, not "vence".
+                            c.nextDueDate < todayAR()
+                              ? <><span class="neg">vencido {shortDate(c.nextDueDate)}</span> · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></>
+                              : <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></>
+                          ) : "sin vencimientos"}
                         </span>
                       </span>
                       <span class={`money ${c.debtCents > 0 ? "debt" : ""}`}>{formatMoney(c.debtCents, "ARS", true)}</span>
