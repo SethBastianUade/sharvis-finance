@@ -241,7 +241,8 @@ details.settings[open] { padding-bottom: 16px; }
 }
 
 /* Login */
-.login { padding-top: 14vh; }
-.login h1 { font-size: 40px; margin: 18px 0 10px; }
-.brand { margin: 0; font-family: var(--font-num); font-size: var(--fs-small); color: var(--accent-2); letter-spacing: .02em; }
-.brand span { color: var(--muted); margin: 0 2px; }
+.login { position: relative; min-height: 100dvh; display: grid; place-items: center; padding: 24px var(--gutter); }
+/* navy fallback when WebGL2 is missing; the shader paints over it */
+.shader-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: radial-gradient(circle at 50% 50%, #101a31, var(--bg) 70%); }
+.login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.login h1 { font-size: 44px; letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }

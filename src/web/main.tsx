@@ -10,6 +10,7 @@ import { Inicio } from "./screens/Inicio";
 import { Agenda } from "./screens/Agenda";
 import { Cuentas } from "./screens/Cuentas";
 import { Gastos } from "./screens/Gastos";
+import { RadialShader } from "./components/RadialShader";
 import { Proyeccion } from "./screens/Proyeccion";
 import { Cobertura } from "./screens/Cobertura";
 import { Inversiones } from "./screens/Inversiones";
@@ -79,18 +80,17 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
     }
   }
   return (
-    <main class="screen login">
-      <p class="brand" aria-hidden="true">sharvis<span>/</span>finance</p>
-      <h1>Tu plata,<br />a la vista.</h1>
-      <p class="muted">Ingresá con tu email y contraseña.</p>
+    <main class="login">
+      <RadialShader />
       <form onSubmit={submit}>
+        <h1>Sharvis</h1>
         <label class="field">
-          <span>Email</span>
-          <input class="input" name="email" type="email" autocomplete="username" required />
+          <span class="sr-only">Email</span>
+          <input class="input" name="email" type="email" autocomplete="username" placeholder="Email" required />
         </label>
         <label class="field">
-          <span>Contraseña</span>
-          <input class="input" name="password" type="password" autocomplete="current-password" required />
+          <span class="sr-only">Contraseña</span>
+          <input class="input" name="password" type="password" autocomplete="current-password" placeholder="Contraseña" required />
         </label>
         {error && <p class="error" role="alert">{error}</p>}
         <button class="btn block" disabled={busy}>{busy ? "Ingresando…" : "Ingresar"}</button>
