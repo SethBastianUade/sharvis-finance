@@ -43,7 +43,7 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
       <h1>Ajustes</h1>
       {error && <p class="error" role="alert">{error}</p>}
 
-      <Section title="Cuentas y tarjetas" onAdd={() => setOpen("account:new")}>
+      <Section title="Cuentas y tarjetas" open={!!preBucket} onAdd={() => setOpen("account:new")}>
         {open === "account:new" && (
           <AccountForm
             accounts={accounts}
@@ -136,8 +136,7 @@ function AccountSection({ email, onLogout }: { email: string; onLogout: () => vo
     navigate("/");
   }
   return (
-    <section style={{ marginTop: 22 }}>
-      <h2>Cuenta</h2>
+    <Section title="Cuenta">
       <p class="muted" style={{ margin: "0 0 12px", overflowWrap: "anywhere" }}>Ingresaste como <strong style={{ fontFamily: "var(--font-num)" }}>{email}</strong></p>
       {done && <p class="pos" role="status">Contraseña cambiada. Cerramos la sesión en tus otros dispositivos.</p>}
       <div class="row">
@@ -145,7 +144,7 @@ function AccountSection({ email, onLogout }: { email: string; onLogout: () => vo
         <button class="btn danger" onClick={logout}>Cerrar sesión</button>
       </div>
       {open && <PasswordSheet email={email} onClose={() => setOpen(false)} onDone={() => (setOpen(false), setDone(true))} />}
-    </section>
+    </Section>
   );
 }
 
@@ -196,15 +195,18 @@ function PasswordSheet({ email, onClose, onDone }: { email: string; onClose: () 
   );
 }
 
-function Section({ title, onAdd, children }: { title: string; onAdd: () => void; children: preact.ComponentChildren }) {
+/** Collapsible settings group: native <details>, closed unless `open` (only read on first render). */
+function Section({ title, onAdd, open, children }: { title: string; onAdd?: () => void; open?: boolean; children: preact.ComponentChildren }) {
   return (
-    <section style={{ marginTop: 22 }}>
-      <div class="top">
-        <h2 style={{ margin: 0 }}>{title}</h2>
-        <button class="link" onClick={onAdd}>+ Agregar</button>
-      </div>
+    <details class="settings" open={open}>
+      <summary><h2>{title}</h2></summary>
+      {onAdd && (
+        <div class="settings-add">
+          <button class="link" onClick={onAdd}>+ Agregar</button>
+        </div>
+      )}
       {children}
-    </section>
+    </details>
   );
 }
 

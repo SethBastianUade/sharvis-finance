@@ -146,7 +146,7 @@ function Carousel({ items }: { items: Kpi[] }) {
         onIndexChange={(i) => ((lastIdx = i), setIdx(i))}
         onActivate={(i) => navigate(items[i]!.to)}
         autoplay={false}
-        background="#03060f"
+        background="#04060b"
         font={'"Space Grotesk", ui-sans-serif, system-ui, sans-serif'}
         ariaLabel="Indicadores del mes. Deslizá o usá las flechas para ver más; tocá la tarjeta del frente o Enter para abrirla."
         style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: "176%", height: "100%", minHeight: 0, aspectRatio: "auto" }}

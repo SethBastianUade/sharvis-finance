@@ -6,26 +6,26 @@
 @import "@fontsource/jetbrains-mono/latin-500.css";
 
 /*
- * Dark-first, taken from the Inicio warp carousel: the near-black navy of its mesh, the cyan numeral gradient
- * (#3ad2ff → #8cf6ff) and glow (#12b0e8) as the one accent, the violet card for "previsto/estimado", the coral card
- * for negatives. Hairlines instead of boxes; figures in mono, tabular.
+ * Dark-first, black + navy: near-black background, navy (#1e3a8a) as the one fill for buttons and the + button,
+ * steel blue (--accent-2, #a9bde6) for text accents, links and positives, the violet card for "previsto/estimado",
+ * coral for negatives. Hairlines instead of boxes; figures in mono, tabular.
  */
 :root {
-  --bg: #03060f;
-  --surface: #0a1226;
-  --surface-2: #121c38;
-  --ink: #eef3ff;
-  --label: #cdd6ee;
-  --muted: #94a1c2;
-  --line: rgba(140, 170, 255, 0.16);
-  --line-strong: rgba(140, 170, 255, 0.28);
-  --accent: #3ad2ff;
-  --accent-2: #8cf6ff;
-  --glow: #12b0e8;
-  --on-accent: #021022;
-  --violet: #d9a8ff;
+  --bg: #04060b;
+  --surface: #0a1020;
+  --surface-2: #101a31;
+  --ink: #eef2fb;
+  --label: #c9d2e6;
+  --muted: #8d98b3;
+  --line: rgba(120, 150, 220, 0.14);
+  --line-strong: rgba(120, 150, 220, 0.26);
+  --accent: #1e3a8a;
+  --accent-2: #a9bde6;
+  --glow: #2c4a9e;
+  --on-accent: #eef2fb;
+  --violet: #b9b2f0;
   --amber: #f6efc0;
-  --pos: #8cf6ff;
+  --pos: #a9bde6;
   --neg: #ff7a52;
   --neg-soft: rgba(255, 106, 61, 0.12);
 
@@ -58,8 +58,8 @@ html, body {
   line-height: 1.45; -webkit-text-size-adjust: 100%; -webkit-font-smoothing: antialiased;
 }
 button, input, select, textarea { font: inherit; color: inherit; }
-a { color: var(--accent); text-decoration: none; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+a { color: var(--accent-2); text-decoration: none; }
+:focus-visible { outline: 2px solid var(--accent-2); outline-offset: 2px; border-radius: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Figures: every amount, date number and count is mono with tabular digits. */
@@ -87,7 +87,7 @@ h3 { font-family: var(--font-ui); }
   height: 50px; border: 1px solid var(--line-strong); border-radius: var(--r); padding: 0 14px; font-size: var(--fs-input);
   background: var(--surface); width: 100%; transition: border-color .15s, box-shadow .15s;
 }
-.input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(58, 210, 255, 0.18); }
+.input:focus { outline: none; border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(169, 189, 230, 0.18); }
 select.input { appearance: none; padding-right: 32px; text-overflow: ellipsis; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 20px) 22px, calc(100% - 15px) 22px; background-size: 5px 5px; background-repeat: no-repeat; }
 textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
 .row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
@@ -96,13 +96,13 @@ textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
 
 .btn {
   height: 52px; border: 0; border-radius: var(--r); padding: 0 20px; font-size: var(--fs-body); font-weight: 600; cursor: pointer;
-  background: linear-gradient(180deg, var(--accent-2), var(--accent)); color: var(--on-accent); letter-spacing: -0.01em;
+  background: linear-gradient(180deg, var(--glow), var(--accent)); color: var(--on-accent); letter-spacing: -0.01em;
 }
 .btn:disabled { opacity: .45; cursor: default; }
 .btn.secondary { background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
 .btn.danger { background: transparent; color: var(--neg); border: 1px solid rgba(255, 122, 82, 0.4); }
 .btn.block { width: 100%; margin-top: 20px; }
-.link { border: 0; background: none; color: var(--accent); font-size: var(--fs-body); font-weight: 500; cursor: pointer; min-height: var(--tap); padding: 0 4px; }
+.link { border: 0; background: none; color: var(--accent-2); font-size: var(--fs-body); font-weight: 500; cursor: pointer; min-height: var(--tap); padding: 0 4px; }
 .icon-btn { width: 44px; height: 44px; border: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; border-radius: var(--r-sm); color: var(--label); }
 .month-label { font-family: var(--font-num); font-size: var(--fs-label); font-weight: 500; min-width: 84px; text-align: center; text-transform: lowercase; }
 
@@ -112,11 +112,11 @@ textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
   min-height: var(--tap); border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: var(--fs-label); line-height: 1.2;
   font-weight: 500; background: transparent; cursor: pointer; color: var(--muted); padding: 0 4px;
 }
-.seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+.seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent-2); }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 2px; scrollbar-width: none; }
 .chip { flex: 0 0 auto; height: var(--tap); padding: 0 14px; border-radius: var(--r-sm); font-size: var(--fs-small); font-weight: 500; cursor: pointer; border: 1px solid var(--line-strong); background: transparent; color: var(--label); }
-.chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent-2); background: rgba(58, 210, 255, 0.08); }
+.chip[aria-pressed="true"] { border-color: var(--accent-2); color: var(--accent-2); background: rgba(169, 189, 230, 0.08); }
 
 .amount { text-align: center; padding: 18px 0 6px; }
 /* "$" and the number sit together as one centred group: a hidden copy of the text sizes the input to what is typed. */
@@ -133,11 +133,11 @@ textarea.input { height: 76px; padding: 12px 14px; resize: vertical; }
 /* "Ver →" under the front card: the card itself opens on tap; this makes it visible and reachable by keyboard. */
 .hero-cta {
   position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px;
-  min-height: var(--tap); padding: 0 18px; border: 1px solid rgba(140, 246, 255, 0.35); border-radius: 999px;
-  background: rgba(3, 6, 15, 0.55); backdrop-filter: blur(6px); color: var(--accent-2);
+  min-height: var(--tap); padding: 0 18px; border: 1px solid rgba(169, 189, 230, 0.35); border-radius: 999px;
+  background: rgba(4, 6, 11, 0.55); backdrop-filter: blur(6px); color: var(--accent-2);
   font-family: var(--font-num); font-size: var(--fs-small); letter-spacing: 0.04em; text-transform: uppercase;
 }
-.hero-cta:active { background: rgba(58, 210, 255, 0.14); }
+.hero-cta:active { background: rgba(169, 189, 230, 0.14); }
 .kpi-link { display: block; color: inherit; min-height: var(--tap); }
 .kpi-link > .sub:first-child { color: var(--accent-2); }
 .empty { display: grid; gap: 14px; justify-items: start; }
@@ -175,10 +175,10 @@ button.item:active { background: rgba(140, 170, 255, 0.05); }
 }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 500; color: var(--muted); min-height: 48px; justify-content: center; }
 .nav a[aria-current="page"] { color: var(--ink); }
-.nav a[aria-current="page"] svg { color: var(--accent); }
+.nav a[aria-current="page"] svg { color: var(--accent-2); }
 .nav .plus {
-  width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(160deg, var(--accent-2), var(--accent) 55%, var(--glow));
-  color: var(--on-accent); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px rgba(140, 246, 255, .35), 0 8px 28px rgba(18, 176, 232, .45);
+  width: 54px; height: 54px; border-radius: 50%; background: linear-gradient(160deg, var(--glow), var(--accent) 60%, #142a66);
+  color: var(--on-accent); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1px rgba(169, 189, 230, .35), 0 8px 28px rgba(30, 58, 138, .55);
 }
 
 /* Dialogs rise from the bottom on phones, like a sheet. */
@@ -197,10 +197,20 @@ dialog::backdrop { background: rgba(1, 3, 10, .7); backdrop-filter: blur(3px); }
 .bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; padding: 9px 0; }
 .bar { grid-column: 1 / -1; height: 4px; border-radius: 2px; background: var(--surface-2); overflow: hidden; }
 .bar > span { display: block; height: 100%; background: linear-gradient(90deg, var(--glow), var(--accent-2)); border-radius: 2px; }
-details > summary, details > summary.sub { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--accent); font-weight: 500; list-style: none; }
+details > summary, details > summary.sub { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--accent-2); font-weight: 500; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::after { content: "↓"; margin-left: 6px; font-family: var(--font-num); }
 details[open] > summary::after { content: "↑"; }
+/* Ajustes: each group folds into one tappable row with a chevron. */
+details.settings { border-bottom: 1px solid var(--line); }
+h1 + details.settings, .error + details.settings { margin-top: 12px; border-top: 1px solid var(--line); }
+details.settings > summary { min-height: 56px; justify-content: space-between; color: var(--ink); }
+details.settings > summary h2 { margin: 0; }
+details.settings > summary::after { content: ""; width: 9px; height: 9px; margin: 0 6px 4px 0; border: solid var(--accent-2); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+details.settings[open] > summary::after { content: ""; transform: rotate(-135deg); margin-bottom: -4px; }
+details.settings[open] { padding-bottom: 16px; }
+.settings-add { display: flex; justify-content: flex-end; margin-top: -6px; }
+@media (prefers-reduced-motion: reduce) { details.settings > summary::after { transition: none; } }
 
 /* Cuentas */
 .acct { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }

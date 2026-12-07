@@ -35,8 +35,8 @@ export function ProjectionChart({ p, picked, onPick, real }: { p: Projection; pi
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Gráfico de barras: lo que queda cada mes">
         <defs>
           <linearGradient id="barpos" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0" stop-color="#8cf6ff" />
-            <stop offset="1" stop-color="#12b0e8" />
+            <stop offset="0" stop-color="#a9bde6" />
+            <stop offset="1" stop-color="#2c4a9e" />
           </linearGradient>
         </defs>
         <line x1="0" x2={W} y1={y(0)} y2={y(0)} stroke="var(--line-strong)" />
