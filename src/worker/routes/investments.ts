@@ -4,12 +4,12 @@ import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { z } from "zod";
 import { isIsoDate, todayAR } from "../../shared/dates";
-import { arsCents, coingeckoId, investedByAccount, sourceFor, MEP_KEY, PRICE_SCALE, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
+import { arsCents, averagePrice, coingeckoId, investedByAccount, sourceFor, MEP_KEY, PRICE_SCALE, priceKey, rebook, value, type CachedPrice, type Position } from "../../shared/investments";
 import { balances, type Balances, type FlowRow } from "../../shared/summary";
 import { accounts, appState, movements, POSITION_TYPES, PRICE_MODES, positions as t, prices } from "../db/schema";
 import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
-import { PRICE_SOURCES, refreshPrices } from "../prices";
+import { instrumentList, PRICE_SOURCES, refreshPrices } from "../prices";
 import type { Db } from "./summary";
 
 /** The user's positions valued at the cached prices, plus the MEP and when prices were last refreshed. */
@@ -59,6 +59,8 @@ const create = z.object({
   ...fields,
   funding: z.discriminatedUnion("mode", [
     z.object({ mode: z.literal("account"), fromAccountId: z.number().int().positive(), date: z.string().refine(isIsoDate, "Fecha inválida") }),
+    // Paid with the cash already in the broker: no transfer, the cost comes out of its cash (bookedCents).
+    z.object({ mode: z.literal("cash") }),
     z.object({ mode: z.literal("none") }),
   ]),
 });
@@ -115,6 +117,16 @@ async function ownPosition(d: Db, userId: number, id: number) {
 
 export const investments = new Hono<AppEnv>()
   .get("/", async (c) => c.json(await state(db(c), uid(c))))
+  // Tickers for the instrument search. A failed source answers an empty list: the user types the ticker instead.
+  .get("/instruments", async (c) => {
+    const type = z.enum(POSITION_TYPES).safeParse(c.req.query("type"));
+    if (!type.success) throw fail(400, "Tipo inválido");
+    try {
+      return c.json({ tickers: await instrumentList(type.data) });
+    } catch (e) {
+      return c.json({ tickers: [], error: e instanceof Error ? e.message : String(e) });
+    }
+  })
   .post("/", async (c) => {
     const b = await parseBody(c, create);
     const d = db(c), userId = uid(c);
@@ -129,28 +141,44 @@ export const investments = new Hono<AppEnv>()
       refPriceE6: b.refPriceE6 ?? null, refDate: b.refPriceE6 ? (b.refDate ?? todayAR()) : null,
       priceMode: b.priceMode, manualPriceE6: b.manualPriceE6 ?? null, bookedCents: null as number | null,
     };
-    if (b.funding.mode === "none") {
-      const [row] = await d.insert(t).values(position).returning({ id: t.id });
-      await priceIfMissing(d, position);
-      return c.json({ id: row!.id, transferId: null }, 201);
+    // Same instrument in the same account: the buy adds to that position (quantity and average price), not a second row.
+    const existing = await d.select().from(t)
+      .where(and(eq(t.userId, userId), eq(t.accountId, acct.id), eq(t.type, b.type), eq(t.ticker, b.ticker), eq(t.currency, currency))).get();
+
+    let amount: number | null = null;
+    let from: (typeof found)[number] | undefined;
+    if (b.funding.mode !== "none") {
+      if (b.funding.mode === "account") {
+        from = found.find((a) => a.id === (b.funding as { fromAccountId: number }).fromAccountId);
+        if (!from || !from.active || from.bucket !== "disponible") throw fail(400, "La plata tiene que salir de una cuenta de Disponible activa");
+        if (from.currency !== "ARS") throw fail(400, "Para registrar la transferencia, las dos cuentas tienen que ser en pesos");
+      }
+      if (acct.currency !== "ARS") throw fail(400, "Para descontar la compra del efectivo, la cuenta de la inversión tiene que ser en pesos");
+      const mep = (await portfolio(d, userId)).mep?.priceE6 ?? null;
+      amount = arsCents(b.quantityE8, b.avgPriceE6, b.type, currency, mep);
+      if (amount === null) throw fail(400, "Todavía no hay cotización del dólar MEP: tocá Actualizar precios o elegí Ya la tenía");
+      if (amount <= 0) throw fail(400, "Cantidad por precio tiene que dar más de cero para descontarlo de una cuenta");
     }
-    const from = found.find((a) => a.id === (b.funding as { fromAccountId: number }).fromAccountId);
-    if (!from || !from.active || from.bucket !== "disponible") throw fail(400, "La plata tiene que salir de una cuenta de Disponible activa");
-    if (from.currency !== "ARS" || acct.currency !== "ARS") throw fail(400, "Para registrar la transferencia, las dos cuentas tienen que ser en pesos");
-    const mep = (await portfolio(d, userId)).mep?.priceE6 ?? null;
-    const amount = arsCents(b.quantityE8, b.avgPriceE6, b.type, currency, mep);
-    if (amount === null) throw fail(400, "Todavía no hay cotización del dólar MEP: tocá Actualizar precios o elegí Ya la tenía");
-    if (amount <= 0) throw fail(400, "Cantidad por precio tiene que dar más de cero para registrar la transferencia");
+
+    const date = b.funding.mode === "account" ? b.funding.date : todayAR();
+    const transfer = from
+      ? d.insert(movements).values({
+          userId, kind: "transfer", status: "real", date, cashDate: date, accountId: from.id, toAccountId: acct.id,
+          amountCents: amount!, currency: "ARS", note: `Compra ${b.ticker}`,
+        }).returning({ id: movements.id })
+      : null;
+    const write = existing
+      ? d.update(t).set({
+          quantityE8: existing.quantityE8 + b.quantityE8,
+          avgPriceE6: averagePrice(existing.quantityE8, existing.avgPriceE6, b.quantityE8, b.avgPriceE6),
+          // A paid buy adds its cost to what the position already took out of the cash; "ya la tenía" adds nothing.
+          bookedCents: amount === null ? existing.bookedCents : (existing.bookedCents ?? 0) + amount,
+        }).where(and(eq(t.id, existing.id), eq(t.userId, userId))).returning({ id: t.id })
+      : d.insert(t).values({ ...position, bookedCents: amount }).returning({ id: t.id });
     // One batch: the transfer and the position land together or not at all.
-    const [mov, pos] = await d.batch([
-      d.insert(movements).values({
-        userId, kind: "transfer", status: "real", date: b.funding.date, cashDate: b.funding.date, accountId: from.id, toAccountId: acct.id,
-        amountCents: amount, currency: "ARS", note: `Compra ${b.ticker}`,
-      }).returning({ id: movements.id }),
-      d.insert(t).values({ ...position, bookedCents: amount }).returning({ id: t.id }),
-    ]);
+    const [pos, mov] = transfer ? await d.batch([write, transfer]) : [await write, null];
     await priceIfMissing(d, position);
-    return c.json({ id: pos[0]!.id, transferId: mov[0]!.id, amountCents: amount }, 201);
+    return c.json({ id: pos[0]!.id, transferId: mov?.[0]?.id ?? null, amountCents: amount, merged: !!existing }, existing ? 200 : 201);
   })
   .patch("/:id", async (c) => {
     const b = await parseBody(c, patch);

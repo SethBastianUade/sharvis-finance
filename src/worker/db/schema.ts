@@ -102,6 +102,20 @@ export const concepts = sqliteTable(
   (t) => [index("concepts_group_idx").on(t.groupId), uniqueIndex("concepts_user_name_unique").on(t.userId, t.name)],
 );
 
+/**
+ * Accounts a concept is restricted to. A concept with no rows here shows on every account; an account with linked
+ * concepts shows only those (see conceptsForAccount in src/shared/entry.ts).
+ */
+export const conceptAccounts = sqliteTable(
+  "concept_accounts",
+  {
+    userId: owner(),
+    conceptId: integer("concept_id").notNull().references(() => concepts.id, { onDelete: "cascade" }),
+    accountId: integer("account_id").notNull().references(() => accounts.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.conceptId, t.accountId] }), index("concept_accounts_user_idx").on(t.userId)],
+);
+
 /** Links the rows of one card purchase in installments, or of a repeating movement. */
 export const series = sqliteTable("series", {
   id: integer("id").primaryKey({ autoIncrement: true }),

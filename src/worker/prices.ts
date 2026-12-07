@@ -2,9 +2,9 @@
 // At most 5 subrequests per run (bulk endpoints), far under the free plan's 50.
 import { eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import { coingeckoId, MEP_KEY, parseCoinGecko, parseData912, parseDolarApi, sourceFor } from "../shared/investments";
+import { coingeckoId, CRYPTO_TICKERS, MEP_KEY, parseCoinGecko, parseData912, parseDolarApi, sourceFor } from "../shared/investments";
 import * as schema from "./db/schema";
-import { appState, positions, prices } from "./db/schema";
+import { appState, positions, prices, type POSITION_TYPES } from "./db/schema";
 
 type Db = DrizzleD1Database<typeof schema>;
 
@@ -67,4 +67,23 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
     .onConflictDoUpdate({ target: appState.key, set: { value: sql`excluded.value` } })
     .catch(() => {});
   return error ? { ok: false, error } : { ok: true };
+}
+
+const LIST_TTL = 6 * 3600;
+
+/**
+ * Every ticker data912 lists for a type, for the instrument search (crypto: the known CoinGecko tickers). Cached in
+ * the Cache API for 6 h, so a search costs no subrequest most of the time. Empty for "otro" (typed by hand).
+ */
+export async function instrumentList(type: (typeof POSITION_TYPES)[number]): Promise<string[]> {
+  if (type === "cripto") return CRYPTO_TICKERS;
+  const src = type === "cedear" ? "data912_cedears" : type === "letra" ? "data912_notes" : type === "bono" ? "data912_bonds" : null;
+  if (!src) return [];
+  const key = new Request(`https://sharvis.internal/instruments/${src}`);
+  const cache = typeof caches === "undefined" ? null : (caches as unknown as { default: Cache }).default;
+  const hit = await cache?.match(key);
+  if (hit) return hit.json();
+  const tickers = [...parseData912(await getJson(URLS[src])).keys()].sort();
+  await cache?.put(key, new Response(JSON.stringify(tickers), { headers: { "cache-control": `max-age=${LIST_TTL}`, "content-type": "application/json" } }));
+  return tickers;
 }

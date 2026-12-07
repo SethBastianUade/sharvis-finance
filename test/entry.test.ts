@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../src/shared/entry.ts";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../src/shared/entry.ts";
 
 const rows: RecentRow[] = [
   { id: 1, kind: "gasto", accountId: 10, conceptId: 100 },
@@ -36,5 +36,23 @@ describe("entry defaults", () => {
     expect(shareForEdit(1_000_000, 500_000)).toEqual({ mode: "pct", value: 50 });
     expect(shareForEdit(1_000_100, 330_033)).toEqual({ mode: "pct", value: 33 });
     expect(shareForEdit(1_000_000, 123_456)).toEqual({ mode: "amount", value: 123_456 });
+  });
+});
+
+describe("conceptsForAccount", () => {
+  const cs = [
+    { id: 1, name: "UADE", accountIds: [] },
+    { id: 2, name: "Gastos de tarjeta", accountIds: [20, 21] },
+    { id: 3, name: "Super", accountIds: [] },
+    { id: 4, name: "Comisiones", accountIds: [30] },
+  ];
+  const names = (acc: number | null) => conceptsForAccount(cs, acc).map((c) => c.name);
+  it("shows only an account's own concepts when it has any", () => {
+    expect(names(20)).toEqual(["Gastos de tarjeta"]);
+    expect(names(30)).toEqual(["Comisiones"]);
+  });
+  it("shows the unlinked ones everywhere else, never another account's", () => {
+    expect(names(10)).toEqual(["UADE", "Super"]);
+    expect(names(null)).toEqual(["UADE", "Super"]);
   });
 });

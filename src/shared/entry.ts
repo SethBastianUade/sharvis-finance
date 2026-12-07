@@ -44,3 +44,13 @@ export function shareForEdit(amountCents: number, myShareCents: number): { mode:
   const pct = amountCents ? (myShareCents * 100) / amountCents : 0;
   return Math.abs(pct - Math.round(pct)) < 0.01 ? { mode: "pct", value: Math.round(pct) } : { mode: "amount", value: myShareCents };
 }
+
+/**
+ * Concepts offered for `accountId` (already filtered by kind): if the account has concepts linked to it, only those
+ * (a card shows "Gastos de tarjeta" and not "UADE"); otherwise only the unlinked ones, which go on every account.
+ * With no account chosen yet, the unlinked ones.
+ */
+export function conceptsForAccount<C extends { accountIds: number[] }>(concepts: C[], accountId: number | null): C[] {
+  const linked = accountId === null ? [] : concepts.filter((c) => c.accountIds.includes(accountId));
+  return linked.length ? linked : concepts.filter((c) => c.accountIds.length === 0);
+}

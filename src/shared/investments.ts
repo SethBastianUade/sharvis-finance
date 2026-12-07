@@ -26,6 +26,8 @@ const COINGECKO_IDS: Record<string, string> = {
   XRP: "ripple", BNB: "binancecoin", DOGE: "dogecoin", DOT: "polkadot", MATIC: "matic-network", POL: "polygon-ecosystem-token",
   AVAX: "avalanche-2", LTC: "litecoin", TRX: "tron", LINK: "chainlink",
 };
+/** Tickers offered in the instrument search for crypto (any other id can still be typed). */
+export const CRYPTO_TICKERS = Object.keys(COINGECKO_IDS);
 export const coingeckoId = (ticker: string) => COINGECKO_IDS[ticker.toUpperCase()] ?? ticker.toLowerCase();
 
 /**
@@ -208,4 +210,11 @@ export function parseDolarApi(json: unknown): { e6: number; asOf: string | null 
   const p = e6(j?.venta);
   if (!p) throw new Error("dolarapi no devolvió el precio de venta del MEP");
   return { e6: p, asOf: typeof j?.fechaActualizacion === "string" ? j.fechaActualizacion : null };
+}
+
+/** Average price after buying `addE8` more units at `addPriceE6` (weighted by quantity, BigInt, rounded half up). */
+export function averagePrice(qtyE8: number, avgE6: number, addE8: number, addPriceE6: number): number {
+  const num = BigInt(qtyE8) * BigInt(avgE6) + BigInt(addE8) * BigInt(addPriceE6);
+  const den = BigInt(qtyE8 + addE8);
+  return Number((num * 2n + den) / (den * 2n));
 }

@@ -220,4 +220,35 @@ describe("multi-tenant isolation", () => {
     templateSql("a@x.test").forEach((s) => db.exec(s));
     expect((db.prepare("SELECT count(*) AS n FROM groups WHERE user_id = 1").get() as { n: number }).n).toBe(1);
   });
+  it("links concepts only to the caller's own accounts", async () => {
+    const amex = (await call(a, "POST", "/accounts", { name: "Amex", kind: "tarjeta", closingDay: 30, closingWeekday: 4, dueOffsetDays: 8, paysFromAccountId: bank })).body.id;
+    const linked = await call(a, "POST", "/concepts", { name: "Gastos de tarjeta", groupId: group, kind: "gasto", accountIds: [amex, card, amex] });
+    expect([linked.status, linked.body.accountIds]).toEqual([201, [amex, card]]);
+    const patched = await call(a, "PATCH", `/concepts/${linked.body.id}`, { accountIds: [amex] });
+    expect(patched.body.accountIds).toEqual([amex]);
+    const list = (await call(a, "GET", "/concepts")).body;
+    expect(list.find((c: any) => c.id === concept).accountIds).toEqual([]);
+    expect(list.find((c: any) => c.id === linked.body.id).accountIds).toEqual([amex]);
+    // B can neither link its concept to A's account nor touch A's links.
+    const bGroup = (await call(b, "POST", "/groups", { name: "G", essential: false })).body.id;
+    expect((await call(b, "POST", "/concepts", { name: "X", groupId: bGroup, kind: "gasto", accountIds: [amex] })).status).toBe(400);
+    expect((await call(b, "PATCH", `/concepts/${linked.body.id}`, { accountIds: [] })).status).toBe(404);
+    expect((await call(a, "PATCH", `/concepts/${linked.body.id}`, { accountIds: [] })).body.accountIds).toEqual([]);
+  });
+
+  it("adds a second buy of the same instrument to its position, paid from the broker's cash", async () => {
+    const broker = (await call(a, "POST", "/accounts", { name: "IOL", kind: "broker", bucket: "invertido" })).body.id;
+    db.prepare("INSERT INTO prices (source, ticker, price_e6, currency, fetched_at) VALUES ('data912_cedears', 'SPY', 40000000000, 'ARS', '2026-12-05T13:00:00Z')").run();
+    // $ 600.000 moved into the broker first, then 10 SPY at $ 30.000 with that cash, then 10 more at $ 40.000.
+    await call(a, "POST", "/movements", { kind: "transfer", date: "2026-12-01", accountId: bank, toAccountId: broker, amountCents: 60000000 });
+    const first = await call(a, "POST", "/investments", { accountId: broker, type: "cedear", ticker: "SPY", quantityE8: 10e8, avgPriceE6: 30000e6, funding: { mode: "cash" } });
+    expect([first.status, first.body.transferId, first.body.amountCents]).toEqual([201, null, 30000000]);
+    const second = await call(a, "POST", "/investments", { accountId: broker, type: "cedear", ticker: "spy", quantityE8: 10e8, avgPriceE6: 40000e6, funding: { mode: "cash" } });
+    expect([second.status, second.body.id, second.body.merged]).toEqual([200, first.body.id, true]);
+    const inv = (await call(a, "GET", "/investments")).body;
+    expect(inv.positions).toHaveLength(1);
+    expect(inv.positions[0]).toEqual(expect.objectContaining({ quantityE8: 20e8, avgPriceE6: 35000e6, bookedCents: 70000000, valueCents: 80000000 }));
+    // Cash left: 600.000 − 700.000 spent = −100.000; the broker is worth cash + 800.000 of SPY, never the transfer twice.
+    expect(inv.accounts[0]).toEqual(expect.objectContaining({ cashCents: -10000000, totalCents: 70000000 }));
+  });
 });

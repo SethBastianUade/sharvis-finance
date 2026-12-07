@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  averagePrice,
   arsCents, currentPrice, formatPrice, formatQuantity, investedByAccount, parseCoinGecko, parseData912, parseDolarApi, parsePrice, parseQuantity,
   priceInput, priceKey, rebook, sourceFor, value, type CachedPrice, type Position,
 } from "../src/shared/investments";
@@ -165,5 +166,13 @@ describe("price APIs", () => {
   it("parses dolarapi MEP (venta)", () => {
     expect(parseDolarApi(fixture("dolarapi-bolsa.json"))).toEqual({ e6: 1_659.4e6, asOf: "2026-12-04T21:00:00.000Z" });
     expect(() => parseDolarApi({})).toThrow();
+  });
+});
+
+describe("averagePrice", () => {
+  it("weights by quantity and rounds half up", () => {
+    expect(averagePrice(10e8, 30000e6, 10e8, 40000e6)).toBe(35000e6);
+    expect(averagePrice(1e8, 1, 2e8, 2)).toBe(2); // 5/3 → 1,67 → 2
+    expect(averagePrice(3e8, 0, 1e8, 1)).toBe(0); // 1/4 → 0
   });
 });
