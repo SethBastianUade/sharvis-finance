@@ -32,3 +32,6 @@ import/mapping.json
 
 # private financial files (statements, PDFs)
 Info movimientos/
+
+# brag launch videos (local renders)
+brag-output*/
