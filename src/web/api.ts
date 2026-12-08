@@ -1,5 +1,5 @@
 // Thin fetch wrapper: JSON in/out, same-origin cookie, errors thrown as {status, error}. A 401 anywhere sends the app to Login.
-import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isEditing, isFresh } from "../shared/clientCache";
+import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, staleThenable } from "../shared/clientCache";
 export type Currency = "ARS" | "USD";
 export interface Account {
   id: number;
@@ -202,7 +202,8 @@ export const setRetryHandler = (fn: () => void) => (onRetry = fn);
 export const retry = () => onRetry();
 
 // Stale-while-revalidate for GETs, persisted in localStorage per user: a hit answers at once and refetches in the
-// background; if the data changed, the current screen is re-mounted (retry) and reads the fresh entry. Any
+// background; if the data changed, the handlers of the original call run again with the fresh data (in place, no
+// re-mount: see staleThenable). Any
 // successful write, logout or 401 drops everything, so a saved change is never hidden behind stale data.
 let cacheUser: number | null = null;
 let epoch = 0; // bumped on every clear: a response that started before it must not repopulate the cache
@@ -276,17 +277,15 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   });
   if (!hit) return fetched;
   const at = location.pathname + location.search;
-  fetched.then(
-    (data) => {
-      // Same screen still open and the data really changed: re-mount it so it reads the fresh entry. Not while the
-      // user is typing or a sheet is open: a re-mount would wipe the half-filled form (the cache already has the
-      // fresh data for the next visit).
-      if (ep === epoch && at === location.pathname + location.search && JSON.stringify(data) !== JSON.stringify(hit.v) && !isEditing(location.pathname, document.activeElement?.tagName, !!document.querySelector("dialog[open]"))) onRetry();
-    },
-    () => {}, // a failed refresh keeps what the screen already shows
-  );
-  return hit.v as T;
+  // Same screen still open and not mid-edit (a form or sheet would be clobbered; the cache already holds the fresh
+  // data for the next visit). Changed responses are applied together, 100 ms after the first, so the screen settles once.
+  return staleThenable(hit.v as T, fetched, () => ep === epoch && at === location.pathname + location.search && !isEditing(location.pathname, document.activeElement?.tagName, !!document.querySelector("dialog[open]")), (run) => {
+    pending.push(run);
+    flushTimer ??= setTimeout(() => ((flushTimer = undefined), pending.splice(0).forEach((f) => f())), 100);
+  });
 }
+let flushTimer: ReturnType<typeof setTimeout> | undefined;
+const pending: (() => void)[] = [];
 
 export const unskip = (k: SkipRef) => api<{ deleted: number }>(`/agenda/skip?seriesId=${k.seriesId}&seriesIndex=${k.seriesIndex}`, { method: "DELETE" });
 

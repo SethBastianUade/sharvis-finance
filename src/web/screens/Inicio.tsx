@@ -1,5 +1,5 @@
 // Inicio: KPI carousel, today's patrimonio, the month summary by group and the 12-month projection (nominal, per month).
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { addMonth } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Projection, type Runway, type Summary } from "../api";
@@ -135,6 +135,13 @@ export function Inicio({ userId }: { userId: number }) {
   );
 }
 
+/** Same value, same reference: the WebGL carousel rebuilds its textures whenever `cards` changes identity. */
+function useStable<T>(v: T): T {
+  const r = useRef(v);
+  if (JSON.stringify(r.current) !== JSON.stringify(v)) r.current = v;
+  return r.current;
+}
+
 /**
  * The 21st.dev warp carousel as the screen's hero: no autoplay, our KPIs on its four mesh palettes. The stage is
  * 176% of the column wide and cropped to it, so the front card is large and the side cards (resting about 181 stage
@@ -146,11 +153,11 @@ function Carousel({ items }: { items: Kpi[] }) {
   const front = items[idx]!;
   // Three blue looks cycle; the coral one (index 3) is kept for what you pay, the only "money out" card.
   let blue = 0;
-  const cards: WarpCard[] = items.map((k) => {
+  const cards = useStable<WarpCard[]>(items.map((k) => {
     const look = WARP_CAROUSEL_CARDS[k.to.startsWith("/gastos") ? 3 : blue++ % 3]!;
     const { value, unit } = k.big ?? { value: formatMoney(k.cents, "ARS", true), unit: "" };
-    return { ...look, title: k.title, value, unit, footer: k.footer, detail: "none", labels: undefined };
-  });
+    return { ...look, title: k.title, value, unit, footer: k.footer, detail: "none" as const, labels: undefined };
+  }));
   return (
     <>
       <div class="hero">

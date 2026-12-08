@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheKey, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS } from "../src/shared/clientCache";
+import { cacheKey, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS, staleThenable } from "../src/shared/clientCache";
 
 describe("client cache rules", () => {
   it("keys are per user and keep the query", () => {
@@ -32,5 +32,30 @@ describe("client cache rules", () => {
     expect(isEditing("/agenda", "SELECT", false)).toBe(true);
     expect(isEditing("/agenda", "BODY", true)).toBe(true);
     expect(isEditing("/agenda", "BUTTON", false)).toBe(false);
+  });
+});
+
+describe("staleThenable (revalidation in place)", () => {
+  const run = async (fresh: unknown) => {
+    const calls: unknown[] = [];
+    const t = staleThenable({ a: 1 }, Promise.resolve(fresh), () => true, (f) => f());
+    await t.then((d) => void calls.push(d));
+    await new Promise((r) => setTimeout(r, 0));
+    return calls;
+  };
+  it("unchanged data: the handler runs once, with the cached value", async () => {
+    expect(await run({ a: 1 })).toEqual([{ a: 1 }]);
+  });
+  it("changed data: exactly one extra run, with the fresh value", async () => {
+    expect(await run({ a: 2 })).toEqual([{ a: 1 }, { a: 2 }]);
+  });
+  it("failed refresh or canNotify=false: no extra run", async () => {
+    const calls: unknown[] = [];
+    const t = staleThenable(1, Promise.reject(new Error("x")), () => true, (f) => f());
+    await t.then((d) => void calls.push(d));
+    const u = staleThenable(1, Promise.resolve(2), () => false, (f) => f());
+    await u.then((d) => void calls.push(d));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(calls).toEqual([1, 1]);
   });
 });
