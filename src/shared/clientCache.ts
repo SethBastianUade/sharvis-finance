@@ -12,3 +12,6 @@ export const isFresh = (t: unknown, now: number) => typeof t === "number" && t <
 export const fitsCache = (json: string) => json.length <= MAX_ENTRY_CHARS;
 /** Keys of other users (or of nobody) that must go when `userId` logs in. */
 export const foreignKeys = (keys: string[], userId: number) => keys.filter((k) => k.startsWith(CACHE_PREFIX) && !k.startsWith(userPrefix(userId)));
+/** The user is mid-edit (form route, a field focused or a sheet open): a refresh must not re-mount the screen. */
+export const isEditing = (pathname: string, activeTag: string | undefined, dialogOpen: boolean) =>
+  dialogOpen || pathname.startsWith("/cargar") || ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag ?? "");

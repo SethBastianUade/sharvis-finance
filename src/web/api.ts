@@ -1,5 +1,5 @@
 // Thin fetch wrapper: JSON in/out, same-origin cookie, errors thrown as {status, error}. A 401 anywhere sends the app to Login.
-import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isFresh } from "../shared/clientCache";
+import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isEditing, isFresh } from "../shared/clientCache";
 export type Currency = "ARS" | "USD";
 export interface Account {
   id: number;
@@ -270,8 +270,10 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
   const at = location.pathname + location.search;
   fetched.then(
     (data) => {
-      // Same screen still open and the data really changed: re-mount it so it reads the fresh entry.
-      if (ep === epoch && at === location.pathname + location.search && JSON.stringify(data) !== JSON.stringify(hit.v)) onRetry();
+      // Same screen still open and the data really changed: re-mount it so it reads the fresh entry. Not while the
+      // user is typing or a sheet is open: a re-mount would wipe the half-filled form (the cache already has the
+      // fresh data for the next visit).
+      if (ep === epoch && at === location.pathname + location.search && JSON.stringify(data) !== JSON.stringify(hit.v) && !isEditing(location.pathname, document.activeElement?.tagName, !!document.querySelector("dialog[open]"))) onRetry();
     },
     () => {}, // a failed refresh keeps what the screen already shows
   );

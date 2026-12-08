@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheKey, fitsCache, foreignKeys, isCacheable, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS } from "../src/shared/clientCache";
+import { cacheKey, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS } from "../src/shared/clientCache";
 
 describe("client cache rules", () => {
   it("keys are per user and keep the query", () => {
@@ -24,5 +24,13 @@ describe("client cache rules", () => {
   it("foreignKeys selects only cache keys of other users", () => {
     const keys = ["sharvis:cache:1:/a", "sharvis:cache:2:/a", "sharvis:cache:12:/a", "other", "sharvis:first-steps:1"];
     expect(foreignKeys(keys, 1)).toEqual(["sharvis:cache:2:/a", "sharvis:cache:12:/a"]);
+  });
+  it("isEditing: form route, focused field or open sheet", () => {
+    expect(isEditing("/cargar", undefined, false)).toBe(true);
+    expect(isEditing("/cargar/12", "BODY", false)).toBe(true);
+    expect(isEditing("/agenda", "INPUT", false)).toBe(true);
+    expect(isEditing("/agenda", "SELECT", false)).toBe(true);
+    expect(isEditing("/agenda", "BODY", true)).toBe(true);
+    expect(isEditing("/agenda", "BUTTON", false)).toBe(false);
   });
 });
