@@ -98,10 +98,8 @@ export function Inicio({ userId }: { userId: number }) {
   }
 
   return (
-    <main class="screen">
-      <div class="top">
-        <h1>Inicio</h1>
-      </div>
+    <main class="screen home">
+      <h1 class="sr-only">Inicio</h1>
       <RealChip />
       {error && <LoadError msg={error} />}
 

@@ -141,6 +141,9 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 
 /* Inicio hero: the KPI carousel, edge to edge, about 42% of a phone screen so the summary shows above the fold. */
 .hero { position: relative; overflow: hidden; height: clamp(300px, 42svh, 400px); margin: 6px calc(-1 * var(--gutter)) 0; }
+/* Inicio has no title: the carousel starts at the top (below the notch) and gets the title's height. */
+.screen.home { padding-top: env(safe-area-inset-top); }
+.home .hero { margin-top: 0; height: calc(clamp(300px, 42svh, 400px) + 72px); }
 /* "Ver →" under the front card: the card itself opens on tap; this makes it visible and reachable by keyboard. */
 .hero-cta {
   display: flex; width: max-content; margin: 4px auto 0; align-items: center; gap: 6px;
@@ -275,6 +278,7 @@ details.more > summary { color: var(--ink); }
   .nav { border: 1px solid var(--line); border-bottom: 0; border-radius: var(--r-lg) var(--r-lg) 0 0; }
   /* inside the 520px column the hero keeps the phone proportions instead of growing with the window */
   .hero { height: clamp(380px, 56vh, 480px); margin: 16px 0 0; border-radius: var(--r-lg); }
+  .home .hero { height: calc(clamp(380px, 56vh, 480px) + 48px); margin-top: 0; }
   dialog { margin: auto; border-radius: var(--r-lg); border-bottom: 1px solid var(--line-strong); max-width: 440px; }
 }
 
