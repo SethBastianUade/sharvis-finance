@@ -29,3 +29,6 @@ import/mapping.json
 
 # gstack QA reports (screenshots of local test data)
 .gstack/
+
+# private financial files (statements, PDFs)
+Info movimientos/
