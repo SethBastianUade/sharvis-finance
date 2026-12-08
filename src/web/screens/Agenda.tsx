@@ -102,7 +102,7 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
   const title = statement ? names.get(line.accountId) ?? "Tarjeta" : rowTitle(r, names);
   const sub = statement
     ? `Resumen · vence ${shortDate(line.cashDate)} · ${line.rows.length} ${line.rows.length === 1 ? "movimiento" : "movimientos"}`
-    : `${line.overdue ? `Venció ${shortDate(line.cashDate)} · ` : ""}${r.kind === "transfer" ? "Entre cuentas" : names.get(r.accountId) ?? ""}${r.note ? ` · ${r.note}` : ""}`;
+    : `${line.overdue ? `Venció ${shortDate(line.cashDate)} · ` : ""}${r.kind === "transfer" ? "Entre cuentas" : names.get(r.accountId) ?? ""}${r.note ? ` · ${r.note}` : ""}${r.origAmountCents ? ` · ${formatMoney(r.origAmountCents, "USD")}` : ""}`;
   const v = line.effectCents;
   const body = (
     <>

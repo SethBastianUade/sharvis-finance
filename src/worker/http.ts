@@ -3,7 +3,7 @@ import type { Context, ErrorHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { z } from "zod";
 
-export const fail = (status: 400 | 404 | 409, message: string) => new HTTPException(status, { message });
+export const fail = (status: 400 | 404 | 409 | 503, message: string) => new HTTPException(status, { message });
 
 export async function parseBody<T extends z.ZodType>(c: Context, schema: T): Promise<z.output<T>> {
   const r = schema.safeParse(await c.req.json().catch(() => null));

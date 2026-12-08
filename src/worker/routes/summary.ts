@@ -30,6 +30,8 @@ const rowCols = {
   amountCents: m.amountCents,
   myShareCents: m.myShareCents,
   currency: m.currency,
+  origCurrency: m.origCurrency,
+  origAmountCents: m.origAmountCents,
   conceptKind: concepts.kind,
   groupId: groups.id,
   groupName: groups.name,

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { installmentDue } from "../../shared/cards";
+import { arsFromUsd } from "../../shared/fx";
 import { addDays, addMonth } from "../../shared/dates";
 import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
 import { formatMoney, parseMoney, shareCents } from "../../shared/money";
-import { api, errText, type Account, type Concept, type Movement, type Statement } from "../api";
+import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
 import { InvestmentBuy } from "../components/InvestmentBuy";
 import { Sheet } from "../components/Sheet";
 import { flash, inAppHistory, navigate } from "../router";
@@ -34,7 +35,9 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [tried, setTried] = useState(false);
 
   const [kind, setKind] = useState<Kind>(e?.kind ?? "gasto");
-  const [amount, setAmount] = useState(e ? centsText(Math.abs(e.amountCents)) : "");
+  const [usd, setUsd] = useState(e?.origCurrency === "USD"); // card purchase kept in dollars
+  const [fx, setFx] = useState<FxRate | null>(null);
+  const [amount, setAmount] = useState(e ? centsText(Math.abs(e.origAmountCents ?? e.amountCents)) : "");
   const [negative, setNegative] = useState(!!e && e.amountCents < 0); // only for ajustes
   const [date, setDate] = useState(e?.date ?? today());
   const [otherDate, setOtherDate] = useState(false);
@@ -72,6 +75,10 @@ export function Cargar({ editId }: { editId: number | null }) {
       api<Movement[]>(`/movements?from=${addDays(t, -120)}`).then(setRecent, () => setRecent([]));
     }
   }, []);
+
+  useEffect(() => {
+    if (usd && !fx) api<FxRate>("/fx/oficial").then(setFx, (x) => setError(errText(x)));
+  }, [usd]);
 
   const account = accounts.find((a) => String(a.id) === accountId);
   const isCard = account?.kind === "tarjeta";
@@ -159,6 +166,9 @@ export function Cargar({ editId }: { editId: number | null }) {
   const chipConcepts = chipIds.map((id) => conceptOpts.find((c) => String(c.id) === id)).filter((c): c is Concept => !!c);
 
   const cents = parseMoney(amount);
+  const showUsd = usd && isCard && kind === "gasto";
+  // Pesos value of what is typed; the server converts again at the official rate when it saves.
+  const arsCents = showUsd ? (cents && fx ? arsFromUsd(cents, fx.rateE6) : null) : cents;
   function buildShare(total: number) {
     if (kind !== "gasto") return undefined;
     if (!shareOn) return { mode: "pct" as const, value: 100 };
@@ -167,9 +177,9 @@ export function Cargar({ editId }: { editId: number | null }) {
       return Number.isFinite(v) && v >= 0 && v <= 100 ? { mode: "pct" as const, value: v } : null;
     }
     const v = parseMoney(shareText);
-    return v !== null && v <= total ? { mode: "amount" as const, value: v } : null;
+    return v !== null && v <= (showUsd && arsCents === null ? Infinity : total) ? { mode: "amount" as const, value: v } : null;
   }
-  const share = cents ? buildShare(cents) : undefined;
+  const share = cents ? buildShare(showUsd ? (arsCents ?? 0) : cents) : undefined;
 
   function validate(): Partial<Record<Field, string>> {
     const errs: Partial<Record<Field, string>> = {};
@@ -208,7 +218,7 @@ export function Cargar({ editId }: { editId: number | null }) {
       accountId: Number(accountId),
       toAccountId: kind === "transfer" ? Number(toAccountId) : undefined,
       conceptId: kind === "gasto" || kind === "ingreso" ? Number(conceptId) : undefined,
-      amountCents: kind === "ajuste" && negative ? -cents! : cents!,
+      ...(showUsd ? { origAmountCents: cents! } : { amountCents: kind === "ajuste" && negative ? -cents! : cents! }),
       share,
       note: note.trim() || undefined,
     };
@@ -221,6 +231,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           method: "POST",
           body: {
             ...body,
+            ...(showUsd && { origCurrency: "USD" }),
             kind,
             date,
             installments: kind === "gasto" && isCard && installments > 1 ? installments : undefined,
@@ -260,7 +271,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const yesterday = addDays(t, -1);
   const showDateInput = otherDate || (date !== t && date !== yesterday);
   const firstDue = cardRule && validDate && statements ? installmentDue(date, cardRule, Object.fromEntries(statements.map((s) => [s.month, { closing: s.closingDate, due: s.dueDate }]))) : null;
-  const myShare = kind === "gasto" && shareOn && cents && share ? shareCents(cents, share) : null;
+  const myShare = kind === "gasto" && shareOn && arsCents && share ? shareCents(arsCents, share) : null;
   const extras = [
     kind === "gasto" && shareOn && "Compartido",
     !e && repeat !== "none" && (repeat === "monthly" ? "Todos los meses" : `${months} meses`),
@@ -340,7 +351,7 @@ export function Cargar({ editId }: { editId: number | null }) {
             {account ? ` (${account.currency})` : ""}
           </label>
           <div class="amount-row">
-            <span class="cur">{cur === "USD" ? "US$" : "$"}</span>
+            <span class="cur">{showUsd || cur === "USD" ? "US$" : "$"}</span>
             {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
             <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
@@ -348,6 +359,19 @@ export function Cargar({ editId }: { editId: number | null }) {
             </span>
           </div>
           {errOf("importe")}
+          {isCard && kind === "gasto" && (!e || e.origCurrency) && (
+            <div class="seg" role="group" aria-label="Moneda del consumo" style={{ margin: "8px auto 0", width: "fit-content" }}>
+              <button type="button" aria-pressed={!showUsd} disabled={!!e} onClick={() => setUsd(false)}>ARS</button>
+              <button type="button" aria-pressed={showUsd} disabled={!!e} onClick={() => (setUsd(true), setInstallments(1))}>US$</button>
+            </div>
+          )}
+          {showUsd && (
+            <p class="muted hint" aria-live="polite" style={{ textAlign: "center" }}>
+              {!fx
+                ? "Buscando el dólar oficial…"
+                : `${arsCents ? `≈ ${formatMoney(arsCents)} al dólar oficial` : "Dólar oficial"} (${formatMoney(Math.round(fx.rate * 100))}). Se actualiza hasta el vencimiento del resumen.`}
+            </p>
+          )}
           {kind === "ajuste" && (
             <label class="check" style={{ justifyContent: "center" }}>
               <input type="checkbox" checked={negative} onChange={(x) => setNegative(x.currentTarget.checked)} /> Resta saldo
@@ -403,7 +427,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           {validDate && date > t && status === "real" && <p class="muted hint">Queda como hecho aunque la fecha sea futura.</p>}
         </div>
 
-        {!e && kind === "gasto" && isCard && (
+        {!e && kind === "gasto" && isCard && !showUsd && (
           <label class="field">
             <span>Cuotas</span>
             <select class="input" value={installments} onChange={(x) => setInstallments(Number(x.currentTarget.value))}>

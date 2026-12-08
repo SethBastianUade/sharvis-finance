@@ -145,6 +145,11 @@ export const movements = sqliteTable(
     // Expenses only: the user's own part (shared expense, or 0 when it is all someone else's).
     myShareCents: integer("my_share_cents"),
     currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
+    // Card purchases made in dollars: the USD amount (cents) and the official rate (ARS per USD × 1e6) behind
+    // `amountCents`, which stays the peso value so every calculation keeps working. Null on everything else.
+    origCurrency: text("orig_currency", { enum: ["USD"] }),
+    origAmountCents: integer("orig_amount_cents"),
+    fxRateE6: integer("fx_rate_e6"),
     seriesId: integer("series_id").references(() => series.id),
     seriesIndex: integer("series_index"),
     note: text("note"),

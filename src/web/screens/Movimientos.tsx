@@ -213,6 +213,7 @@ function MovementRow({ m, inAccount }: { m: Movement; inAccount: boolean }) {
           <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
             {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
           </span>
+          {m.origAmountCents && <span class="badge">{formatMoney(m.origAmountCents, "USD")}</span>}
           {m.kind === "gasto" && m.myShareCents !== null && m.myShareCents !== m.amountCents && <span class="badge">tu parte {formatMoney(m.myShareCents, m.currency)}</span>}
           {m.status === "previsto" && <span class="badge gray">{m.kind === "ingreso" ? "por cobrar" : "por pagar"}</span>}
           {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>

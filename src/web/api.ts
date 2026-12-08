@@ -102,6 +102,10 @@ export interface Movement {
   amountCents: number;
   myShareCents: number | null;
   currency: Currency;
+  /** Card purchase made in dollars: the USD amount (cents) behind amountCents, and the rate it was valued at. */
+  origCurrency?: "USD" | null;
+  origAmountCents?: number | null;
+  fxRateE6?: number | null;
   seriesId: number | null;
   seriesIndex: number | null;
   seriesTotal: number | null;
@@ -122,6 +126,8 @@ export interface AgendaRow {
   amountCents: number;
   myShareCents: number | null;
   currency: Currency;
+  origCurrency?: "USD" | null;
+  origAmountCents?: number | null;
   seriesId: number | null;
   seriesIndex: number | null;
   seriesTotal: number | null;
@@ -304,3 +310,6 @@ export interface Investments {
   error: string | null;
   sources: string;
 }
+
+/** GET /fx/oficial: the official dollar (retail sell), ARS per USD. */
+export interface FxRate { rate: number; rateE6: number; date: string; source: string }

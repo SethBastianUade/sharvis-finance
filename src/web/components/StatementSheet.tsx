@@ -51,6 +51,7 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
               <span class="title">{rowTitle(r, names)}</span>
               <span class="sub">
                 compra {shortDate(r.date)}
+                {r.origAmountCents && <span class="badge">{formatMoney(r.origAmountCents, "USD")}</span>}
                 {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
               </span>
             </span>

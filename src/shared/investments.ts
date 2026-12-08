@@ -12,6 +12,8 @@ export const PRICE_SCALE = 1_000_000;
 export type PriceSource = "data912_cedears" | "data912_stocks" | "data912_notes" | "data912_bonds" | "coingecko";
 /** The dollar MEP lives in the same cache: ARS per USD × 1e6. */
 export const MEP_KEY = { source: "dolarapi", ticker: "MEP" } as const;
+/** The official (retail "venta") dollar, same cache and unit: used to convert card purchases made in USD. */
+export const OFICIAL_KEY = { source: "dolarapi", ticker: "OFICIAL" } as const;
 
 /** Units the quoted price refers to: letras and bonos are quoted per 100 VN, everything else per unit. */
 export const priceUnits = (type: PositionType) => (type === "letra" || type === "bono" ? 100 : 1);

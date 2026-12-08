@@ -3,11 +3,13 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
 import { z } from "zod";
+import { arsFromUsd } from "../../shared/fx";
 import { isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { patchRow, planMovement, type Kind } from "../../shared/movements";
 import * as schema from "../db/schema";
 import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
+import { getOficial } from "../fx";
 import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 
@@ -20,6 +22,8 @@ const share = z
   .refine((s) => (s.mode === "pct" ? s.value <= 100 : Number.isInteger(s.value)), "Mi parte: porcentaje 0–100 o monto en centavos");
 const amount = z.number().int().refine((n) => n !== 0, "El monto no puede ser cero");
 
+const usdCents = z.number().int().positive("El monto en dólares tiene que ser mayor a cero");
+
 const create = z.object({
   kind: z.enum(MOVEMENT_KINDS),
   status: z.enum(MOVEMENT_STATUSES).default("real"),
@@ -27,11 +31,16 @@ const create = z.object({
   accountId: id,
   toAccountId: id.nullish(),
   conceptId: id.nullish(),
-  amountCents: amount,
+  // Either pesos (amountCents) or a card purchase in dollars (origCurrency + origAmountCents, valued at the official rate).
+  amountCents: amount.optional(),
+  origCurrency: z.literal("USD", { message: "Solo se admite USD" }).optional(),
+  origAmountCents: usdCents.optional(),
   share: share.optional(),
   installments: z.number().int().min(1).max(60).optional(),
   repeat: z.object({ mode: z.enum(["none", "monthly", "months"]), months: z.number().int().min(1).max(120).optional() }).optional(),
   note: z.string().trim().max(500).nullish(),
+}).refine((v) => (v.origCurrency ? v.origAmountCents !== undefined && v.amountCents === undefined : v.amountCents !== undefined && v.origAmountCents === undefined), {
+  message: "Indicá el monto en pesos, o en dólares con origCurrency y origAmountCents",
 });
 
 const patch = z.object({
@@ -41,6 +50,7 @@ const patch = z.object({
   toAccountId: id.nullish(),
   conceptId: id.nullish(),
   amountCents: amount.optional(),
+  origAmountCents: usdCents.optional(),
   share: share.optional(),
   note: z.string().trim().max(500).nullish(),
 });
@@ -100,8 +110,8 @@ export async function resolveRefs(
   return account;
 }
 
-/** D1 caps a query at 100 bound parameters; a movement row binds 14, so 6 rows per INSERT leaves margin. */
-const chunk = <T>(xs: T[], n = 6) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+/** D1 caps a query at 100 bound parameters; a movement row binds 17, so 5 rows per INSERT leaves margin. */
+const chunk = <T>(xs: T[], n = 5) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
 
 const toAcc = alias(accounts, "to_acc");
 
@@ -127,7 +137,7 @@ export const movements = new Hono<AppEnv>()
         id: t.id, kind: t.kind, status: t.status, date: t.date, cashDate: t.cashDate,
         accountId: t.accountId, accountName: accounts.name, toAccountId: t.toAccountId, toAccountName: toAcc.name,
         conceptId: t.conceptId, conceptName: concepts.name, amountCents: t.amountCents, myShareCents: t.myShareCents,
-        currency: t.currency, seriesId: t.seriesId, seriesIndex: t.seriesIndex, seriesTotal: series.total, seriesKind: series.kind,
+        currency: t.currency, origCurrency: t.origCurrency, origAmountCents: t.origAmountCents, fxRateE6: t.fxRateE6, seriesId: t.seriesId, seriesIndex: t.seriesIndex, seriesTotal: series.total, seriesKind: series.kind,
         note: t.note, source: t.source, statementDueDate: t.statementDueDate,
       })
       .from(t)
@@ -146,7 +156,19 @@ export const movements = new Hono<AppEnv>()
     const userId = uid(c);
     const account = await resolveRefs(d, userId, data.kind, data, true);
     const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
-    const plan = planMovement(data, account, todayAR(), overrides);
+    // A USD purchase is valued in pesos at today's official rate; the cron keeps re-valuing it until the statement is due.
+    let usd: { orig: number; rateE6: number } | null = null;
+    let amountCents = data.amountCents!;
+    if (data.origCurrency) {
+      if (account.kind !== "tarjeta" || data.kind !== "gasto") throw fail(400, "Los consumos en dólares son gastos de una tarjeta");
+      if ((data.installments ?? 1) > 1) throw fail(400, "Las cuotas no están disponibles para consumos en dólares: cargalo en un solo pago");
+      const rate = await getOficial(d);
+      if (!rate) throw fail(503, "No pudimos obtener el dólar oficial. Probá de nuevo en un rato.");
+      usd = { orig: data.origAmountCents!, rateE6: rate.rateE6 };
+      amountCents = arsFromUsd(usd.orig, rate.rateE6);
+      if (amountCents < 1) throw fail(400, "El monto en dólares es demasiado chico");
+    }
+    const plan = planMovement({ ...data, amountCents }, account, todayAR(), overrides);
 
     // D1 has no interactive transactions and a batch cannot feed one statement's RETURNING into the next,
     // so the series is inserted first and removed again if the rows fail.
@@ -165,6 +187,9 @@ export const movements = new Hono<AppEnv>()
       amountCents: r.amountCents,
       myShareCents: r.myShareCents,
       currency: account.currency,
+      origCurrency: usd ? ("USD" as const) : null,
+      origAmountCents: usd?.orig ?? null,
+      fxRateE6: usd?.rateE6 ?? null,
       seriesId,
       seriesIndex: r.seriesIndex,
       note: data.note ?? null,
@@ -204,6 +229,15 @@ export const movements = new Hono<AppEnv>()
     };
     const account = await resolveRefs(d, userId, m.kind, refs, data.accountId !== undefined, m.statementDueDate !== null);
 
+    if (m.origCurrency && (data.amountCents !== undefined || account.kind !== "tarjeta")) throw fail(400, "Un consumo en dólares se edita en dólares y sigue en una tarjeta");
+    if (data.origAmountCents !== undefined && !m.origCurrency) throw fail(400, "Solo los consumos en dólares tienen monto en dólares");
+    let usd: { orig: number; rateE6: number; amountCents: number } | null = null;
+    if (data.origAmountCents !== undefined && data.origAmountCents !== m.origAmountCents) {
+      const rate = await getOficial(d);
+      if (!rate) throw fail(503, "No pudimos obtener el dólar oficial. Probá de nuevo en un rato.");
+      usd = { orig: data.origAmountCents, rateE6: rate.rateE6, amountCents: arsFromUsd(data.origAmountCents, rate.rateE6) };
+    }
+
     const targets = future
       ? await d.select().from(t).where(and(eq(t.userId, userId), eq(t.seriesId, m.seriesId!), gte(t.seriesIndex, m.seriesIndex!)))
       : [m];
@@ -219,7 +253,7 @@ export const movements = new Hono<AppEnv>()
     const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
     const groups = new Map<string, { set: object; ids: number[] }>();
     for (const r of targets) {
-      const set = { ...common, ...patchRow(r, data, account, m.kind, row.seriesKind, overrides) };
+      const set = { ...common, ...patchRow(r, usd ? { ...data, amountCents: usd.amountCents } : data, account, m.kind, row.seriesKind, overrides), ...(usd && { origAmountCents: usd.orig, fxRateE6: usd.rateE6 }) };
       const key = JSON.stringify(set);
       const g = groups.get(key) ?? groups.set(key, { set, ids: [] }).get(key)!;
       g.ids.push(r.id);

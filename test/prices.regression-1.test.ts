@@ -54,6 +54,7 @@ describe("refreshPrices", () => {
       { source: "data912_notes", ticker: "S29E7", p: 107.8e6 },
       { source: "data912_stocks", ticker: "GGAL", p: 4_862.5e6 },
       { source: "dolarapi", ticker: "MEP", p: 1_659.4e6 },
+      { source: "dolarapi", ticker: "OFICIAL", p: 1_659.4e6 }, // same fixture shape as /bolsa
     ]);
   });
 
@@ -65,7 +66,7 @@ describe("refreshPrices", () => {
     const r = await refreshPrices(d);
     expect(r.ok).toBe(false);
     expect(r.error).toContain("data912.com respondió 503");
-    expect(priceRows()).toHaveLength(6);
+    expect(priceRows()).toHaveLength(7);
     expect(db.prepare("SELECT value FROM app_state WHERE key = 'prices_error'").get()).toEqual({ value: r.error });
   });
 });

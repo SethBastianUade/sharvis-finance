@@ -86,6 +86,7 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /agenda/weeks?month=YYYY-MM` | El mes en cuatro bloques (1–7, 8–14, 15–21, 22–fin) con Entra / Sale / Queda |
 | `POST /agenda/confirm` | Confirma lo previsto: una fila (`{type:"row", id}`), un mes de una serie mensual (`{type:"virtual", seriesId, seriesIndex}`), ambos con `amountCents`, `date` y `accountId` opcionales, o el pago de un resumen de tarjeta (`{type:"statement", accountId, dueDate, fromAccountId?, amountCents?, date?}`: sale de `fromAccountId`, por defecto la cuenta que paga la tarjeta; sin monto paga lo que falta) |
 | `POST /agenda/skip` · `DELETE /agenda/skip?seriesId=&seriesIndex=` | Omite lo previsto ("no pasó este mes") o deshace la omisión de un mes de una serie |
+| `GET /fx/oficial` | Dólar oficial (venta, dolarapi.com): `{rate, rateE6, date, source}`; para convertir consumos en dólares de tarjeta |
 | `GET /investments` | Inversiones: posiciones valuadas (precio, valor en pesos, resultado contra el promedio en $ y %, contra la referencia en %), efectivo y total de cada cuenta de Invertido, total en pesos y en USD al MEP, MEP, última actualización y último error |
 | `POST /investments` | Agrega una posición (`type` cedear/accion/letra/bono/cripto/otro, `ticker`, `quantityE8`, `avgPriceE6`, `priceMode`, `manualPriceE6?`, `refPriceE6?`, `refDate?`; precios × 10⁶) con `funding: {mode:"account", fromAccountId, date}` (crea la transferencia), `{mode:"cash"}` (se paga con el efectivo de la cuenta de la inversión) o `{mode:"none"}` ("ya la tenía"). Si ya hay una posición del mismo tipo, ticker y moneda en esa cuenta, se suma a ella (200, `merged: true`) |
 | `GET /investments/instruments?type=` | Tickers que lista data912 para ese tipo (cripto: los conocidos de CoinGecko; otro: ninguno), para el buscador de Nuevo movimiento. Cacheado 6 h en la Cache API; si la fuente falla devuelve `tickers: []` y se escribe a mano |
@@ -217,6 +218,16 @@ Regla: **efectivo de una cuenta de Invertido = saldo de sus movimientos − Σ `
 **Comprar desde Nuevo movimiento.** Un gasto en una cuenta de Invertido (ej. IOL) es una compra: tipo, instrumento (buscador con los tickers de data912, o a mano), cantidad, precio y con qué se paga. "Efectivo en IOL" no crea movimiento: el costo sale del efectivo de la cuenta (`booked_cents`), como cuando se suma a una posición pagada desde una cuenta; una cuenta de Disponible crea la transferencia y la compra en el mismo batch. Si la posición ya existe se suma: cantidad + cantidad, precio promedio ponderado por cantidad (`averagePrice`) y `booked_cents` + el costo nuevo (una compra "ya la tenía" no suma costo). "No es una compra" vuelve al gasto común (comisiones, impuestos). Las acciones locales no tienen tipo propio todavía: van como "otro" con precio manual.
 
 **Queda para después:** historial de compras y ventas por lote (hoy solo se edita cantidad y precio promedio), cambiar la cuenta, el tipo o la moneda de una posición, y "otro" con precio automático.
+
+## Consumos en dólares (tarjeta)
+
+Un gasto en una tarjeta puede cargarse en dólares (Nuevo movimiento → selector ARS / US$): Google US$ 4,88, Heroku US$ 6, etc. Se guarda en dólares y la app lo pasa a pesos **al dólar oficial** (siempre oficial, nunca MEP ni blue).
+
+- **Datos** (`0013_usd_card_purchases`, solo `ADD COLUMN`): `movements.orig_currency` (`'USD'`), `orig_amount_cents` (centavos de dólar) y `fx_rate_e6` (pesos por dólar × 10⁶, entero exacto como los precios). `amount_cents` sigue siendo el valor en pesos, así que resúmenes, Agenda y saldos no cambian. Las listas muestran el monto en dólares junto al de pesos.
+- **Cotización:** dolarapi.com `/v1/dolares/oficial`, campo `venta` (oficial minorista). Se guarda en `prices` como `(dolarapi, OFICIAL)` y el cron diario la actualiza junto con los demás precios. `GET /fx/oficial` → `{rate, rateE6, date, source}`: usa la guardada si tiene menos de 6 h, si no la busca de nuevo, y si la fuente falla devuelve la última guardada (503 si nunca hubo una).
+- **Conversión:** pesos = round(dólares × cotización de hoy), a centavos, al crear o al editar el monto en dólares.
+- **Actualización y congelado:** mientras el resumen no venció ni se pagó, el cron diario (`0 13 * * *`) vuelve a valuar el consumo con la última cotización (`amount_cents` y `my_share_cents`, que mantiene su proporción), así que el total del resumen sigue al dólar. Se congela al pasar el vencimiento (el día del vencimiento todavía se actualiza) o cuando el resumen se pagó (`followsRate` en [`src/shared/fx.ts`](src/shared/fx.ts), con tests).
+- **API:** `POST /movements` con `origCurrency: "USD"` y `origAmountCents` en lugar de `amountCents`; solo gastos de una tarjeta, monto positivo. Sin cuotas (se cargan en un solo pago; las repeticiones mensuales sí valen). `PATCH` edita `origAmountCents`; el monto en pesos de un consumo en dólares no se edita.
 
 ## Deploy
 

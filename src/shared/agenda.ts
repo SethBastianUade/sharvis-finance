@@ -13,6 +13,9 @@ export interface AgendaRow extends SummaryRow {
   seriesIndex: number | null;
   seriesTotal: number | null;
   seriesKind: "cuotas" | "repeticion" | null;
+  /** Card purchases made in dollars: the USD amount behind amountCents. */
+  origCurrency?: "USD" | null;
+  origAmountCents?: number | null;
   conceptId: number | null;
   conceptName: string | null;
   note: string | null;

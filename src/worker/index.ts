@@ -6,6 +6,8 @@ import { auth, requireSession } from "./auth/routes";
 import * as schema from "./db/schema";
 import { db, type AppEnv } from "./env";
 import { onError } from "./http";
+import { refreshFxMovements } from "./fx";
+import { fx } from "./routes/fx";
 import { refreshInflation } from "./inflation";
 import { accounts } from "./routes/accounts";
 import { agenda } from "./routes/agenda";
@@ -45,12 +47,13 @@ app.route("/", summaryRoutes);
 app.route("/agenda", agenda);
 app.route("/settings", settings);
 app.route("/investments", investments);
+app.route("/fx", fx);
 
 export default {
   fetch: app.fetch,
   // Cron Trigger (wrangler.jsonc): refreshes inflation (BCRA) and the price cache; failures keep the previous data.
   async scheduled(_event, env, ctx) {
     const d = drizzle(env.DB, { schema });
-    ctx.waitUntil(Promise.all([refreshInflation(d), refreshPrices(d)]));
+    ctx.waitUntil(Promise.all([refreshInflation(d), refreshPrices(d).then(() => refreshFxMovements(d)).catch((e) => console.error("fx refresh", e))]));
   },
 } satisfies ExportedHandler<Env>;

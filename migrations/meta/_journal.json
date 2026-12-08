@@ -92,6 +92,13 @@
       "when": 1796655206633,
       "tag": "0012_accion",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1796696060101,
+      "tag": "0013_usd_card_purchases",
+      "breakpoints": true
     }
   ]
 }

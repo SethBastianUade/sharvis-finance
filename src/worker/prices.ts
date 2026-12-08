@@ -2,13 +2,13 @@
 // At most 6 subrequests per run (bulk endpoints), far under the free plan's 50.
 import { eq, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
-import { coingeckoId, CRYPTO_TICKERS, MEP_KEY, parseCoinGecko, parseData912, parseDolarApi, sourceFor } from "../shared/investments";
+import { coingeckoId, CRYPTO_TICKERS, MEP_KEY, OFICIAL_KEY, parseCoinGecko, parseData912, parseDolarApi, sourceFor } from "../shared/investments";
 import * as schema from "./db/schema";
 import { appState, positions, prices, type POSITION_TYPES } from "./db/schema";
 
 type Db = DrizzleD1Database<typeof schema>;
 
-export const PRICE_SOURCES = "data912.com (CEDEARs, acciones, letras y bonos), CoinGecko (cripto en USD), dolarapi.com (dólar MEP)";
+export const PRICE_SOURCES = "data912.com (CEDEARs, acciones, letras y bonos), CoinGecko (cripto en USD), dolarapi.com (dólar MEP y oficial)";
 const URLS = {
   data912_cedears: "https://data912.com/live/arg_cedears",
   data912_stocks: "https://data912.com/live/arg_stocks",
@@ -16,6 +16,7 @@ const URLS = {
   data912_bonds: "https://data912.com/live/arg_bonds",
   coingecko: (ids: string[]) => `https://api.coingecko.com/api/v3/simple/price?ids=${ids.map(encodeURIComponent).join(",")}&vs_currencies=usd`,
   dolarapi: "https://dolarapi.com/v1/dolares/bolsa",
+  oficial: "https://dolarapi.com/v1/dolares/oficial",
 };
 
 async function getJson(url: string): Promise<unknown> {
@@ -37,6 +38,7 @@ export async function refreshPrices(d: Db): Promise<{ ok: boolean; error?: strin
   const want = (src: string) => new Set(held.filter((h) => sourceFor(h.type) === src).map((h) => (src === "coingecko" ? coingeckoId(h.ticker) : h.ticker)));
   const jobs: Promise<Row[]>[] = [
     getJson(URLS.dolarapi).then((j) => [{ ...MEP_KEY, priceE6: parseDolarApi(j).e6, currency: "ARS" as const, fetchedAt: now }]),
+    getJson(URLS.oficial).then((j) => [{ ...OFICIAL_KEY, priceE6: parseDolarApi(j).e6, currency: "ARS" as const, fetchedAt: now }]),
   ];
   for (const src of ["data912_cedears", "data912_stocks", "data912_notes", "data912_bonds"] as const) {
     const tickers = want(src);
