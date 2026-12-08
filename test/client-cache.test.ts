@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cacheKey, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS, staleThenable } from "../src/shared/clientCache";
+import { cacheKey, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, MAX_AGE_MS, MAX_ENTRY_CHARS, staleThenable, trackLatest } from "../src/shared/clientCache";
 
 describe("client cache rules", () => {
   it("keys are per user and keep the query", () => {
@@ -38,7 +38,7 @@ describe("client cache rules", () => {
 describe("staleThenable (revalidation in place)", () => {
   const run = async (fresh: unknown) => {
     const calls: unknown[] = [];
-    const t = staleThenable({ a: 1 }, Promise.resolve(fresh), () => true, (f) => f());
+    const t = staleThenable({ a: 1 }, Promise.resolve(fresh), () => true, (f) => f(), new WeakMap());
     await t.then((d) => void calls.push(d));
     await new Promise((r) => setTimeout(r, 0));
     return calls;
@@ -51,11 +51,21 @@ describe("staleThenable (revalidation in place)", () => {
   });
   it("failed refresh or canNotify=false: no extra run", async () => {
     const calls: unknown[] = [];
-    const t = staleThenable(1, Promise.reject(new Error("x")), () => true, (f) => f());
+    const t = staleThenable(1, Promise.reject(new Error("x")), () => true, (f) => f(), new WeakMap());
     await t.then((d) => void calls.push(d));
-    const u = staleThenable(1, Promise.resolve(2), () => false, (f) => f());
+    const u = staleThenable(1, Promise.resolve(2), () => false, (f) => f(), new WeakMap());
     await u.then((d) => void calls.push(d));
     await new Promise((r) => setTimeout(r, 0));
     expect(calls).toEqual([1, 1]);
+  });
+  it("a late refresh of an older request is ignored when the same handler asked again", async () => {
+    const latest = new WeakMap();
+    const seen: unknown[] = [];
+    const set = (d: unknown) => void seen.push(d); // the screen's stable setter
+    const old = staleThenable("mar", new Promise((r) => setTimeout(() => r("mar2"), 20)), () => true, (f) => f(), latest);
+    await old.then(set);
+    await trackLatest(Promise.resolve("abr"), latest).then(set); // the user switched month; this response is newer
+    await new Promise((r) => setTimeout(r, 40));
+    expect(seen).toEqual(["mar", "abr"]);
   });
 });

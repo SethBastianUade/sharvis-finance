@@ -1,5 +1,5 @@
 // Thin fetch wrapper: JSON in/out, same-origin cookie, errors thrown as {status, error}. A 401 anywhere sends the app to Login.
-import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, staleThenable } from "../shared/clientCache";
+import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isEditing, isFresh, type Latest, staleThenable, trackLatest } from "../shared/clientCache";
 export type Currency = "ARS" | "USD";
 export interface Account {
   id: number;
@@ -275,15 +275,16 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     else if (key && ep === epoch && user === cacheUser) writeCache(key, JSON.stringify(data));
     return data;
   });
-  if (!hit) return fetched;
+  if (!hit) return trackLatest(fetched, latest);
   const at = location.pathname + location.search;
   // Same screen still open and not mid-edit (a form or sheet would be clobbered; the cache already holds the fresh
   // data for the next visit). Changed responses are applied together, 100 ms after the first, so the screen settles once.
   return staleThenable(hit.v as T, fetched, () => ep === epoch && at === location.pathname + location.search && !isEditing(location.pathname, document.activeElement?.tagName, !!document.querySelector("dialog[open]")), (run) => {
     pending.push(run);
     flushTimer ??= setTimeout(() => ((flushTimer = undefined), pending.splice(0).forEach((f) => f())), 100);
-  });
+  }, latest);
 }
+const latest: Latest = new WeakMap();
 let flushTimer: ReturnType<typeof setTimeout> | undefined;
 const pending: (() => void)[] = [];
 

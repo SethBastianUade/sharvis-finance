@@ -16,17 +16,35 @@ export const foreignKeys = (keys: string[], userId: number) => keys.filter((k) =
 export const isEditing = (pathname: string, activeTag: string | undefined, dialogOpen: boolean) =>
   dialogOpen || pathname.startsWith("/cargar") || ["INPUT", "TEXTAREA", "SELECT"].includes(activeTag ?? "");
 
+/** Remembers, per `.then` handler, its latest request: a late refresh for an older request of the same handler is ignored. */
+export type Latest = WeakMap<object, object>;
+
+/** Marks every handler given to `then` as belonging to this (newest) request. */
+export function trackLatest<T>(p: Promise<T>, latest: Latest): Promise<T> {
+  const then = p.then.bind(p);
+  p.then = ((ok?: (v: T) => unknown, err?: (e: unknown) => unknown) => {
+    if (ok) latest.set(ok, {});
+    return then(ok, err);
+  }) as typeof p.then;
+  return p;
+}
+
 /**
  * A cache hit: a promise that answers `cached` now and, when the background refetch really differs, calls every
  * handler given to `then` once more with the fresh data (so the screen's own setState runs again, no re-mount).
  * Handlers run through `defer` so several changed responses can settle in one paint; `canNotify` is checked then.
+ * shortcut: a screen that passes a new arrow per request (not a stable setter) needs its own `live` guard.
  */
-export function staleThenable<T>(cached: T, fetched: Promise<T>, canNotify: () => boolean, defer: (run: () => void) => void): Promise<T> {
+export function staleThenable<T>(cached: T, fetched: Promise<T>, canNotify: () => boolean, defer: (run: () => void) => void, latest: Latest): Promise<T> {
   const p = Promise.resolve(cached);
   const then = p.then.bind(p);
   const changed = fetched.then((d) => (JSON.stringify(d) !== JSON.stringify(cached) ? { d } : null), () => null); // failed refresh: keep what is shown
   p.then = ((ok?: (v: T) => unknown, err?: (e: unknown) => unknown) => {
-    if (ok) void changed.then((c) => c && defer(() => canNotify() && void ok(c.d)));
+    if (ok) {
+      const mine = {};
+      latest.set(ok, mine);
+      void changed.then((c) => c && defer(() => latest.get(ok) === mine && canNotify() && void ok(c.d)));
+    }
     return then(ok, err);
   }) as typeof p.then;
   return p;

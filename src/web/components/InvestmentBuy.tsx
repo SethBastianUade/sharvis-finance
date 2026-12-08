@@ -28,9 +28,11 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    let live = true; // a late answer for a type already left behind
     setList(null);
     if (type === "otro") return setList([]);
-    api<{ tickers: string[] }>(`/investments/instruments?type=${type}`).then((r) => setList(r.tickers), () => setList([]));
+    api<{ tickers: string[] }>(`/investments/instruments?type=${type}`).then((r) => live && setList(r.tickers), () => live && setList([]));
+    return () => void (live = false);
   }, [type]);
 
   const disponible = accounts.filter((a) => a.bucket === "disponible" && a.active && a.currency === "ARS");
