@@ -1,4 +1,5 @@
 // Thin fetch wrapper: JSON in/out, same-origin cookie, errors thrown as {status, error}. A 401 anywhere sends the app to Login.
+import { cacheKey, CACHE_PREFIX, fitsCache, foreignKeys, isCacheable, isFresh } from "../shared/clientCache";
 export type Currency = "ARS" | "USD";
 export interface Account {
   id: number;
@@ -192,22 +193,89 @@ export const setRetryHandler = (fn: () => void) => (onRetry = fn);
 /** Re-mounts the current screen, so it fetches again. */
 export const retry = () => onRetry();
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+// Stale-while-revalidate for GETs, persisted in localStorage per user: a hit answers at once and refetches in the
+// background; if the data changed, the current screen is re-mounted (retry) and reads the fresh entry. Any
+// successful write, logout or 401 drops everything, so a saved change is never hidden behind stale data.
+let cacheUser: number | null = null;
+let epoch = 0; // bumped on every clear: a response that started before it must not repopulate the cache
+const storageKeys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
+function clearCache() {
+  epoch++;
+  try {
+    storageKeys().filter((k) => k.startsWith(CACHE_PREFIX)).forEach((k) => localStorage.removeItem(k));
+  } catch { /* private mode: nothing was stored */ }
+}
+function setCacheUser(id: number) {
+  cacheUser = id;
+  try {
+    foreignKeys(storageKeys(), id).forEach((k) => localStorage.removeItem(k));
+  } catch { /* ignore */ }
+}
+function readCache(key: string): { v: unknown } | null {
+  try {
+    const raw = localStorage.getItem(key);
+    const e = raw ? JSON.parse(raw) : null;
+    if (e && isFresh(e.t, Date.now()) && "v" in e) return { v: e.v };
+    if (raw) localStorage.removeItem(key);
+  } catch { /* corrupt or unavailable: go to the network */ }
+  return null;
+}
+function writeCache(key: string, json: string) {
+  if (!fitsCache(json)) return;
+  try {
+    localStorage.setItem(key, `{"t":${Date.now()},"v":${json}}`);
+  } catch { /* quota: skip */ }
+}
+
+async function request<T>(path: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(`/api${path}`, {
-    method: init?.method ?? "GET",
+    method,
     credentials: "same-origin",
-    headers: init?.body !== undefined ? { "content-type": "application/json" } : undefined,
-    body: init?.body !== undefined ? JSON.stringify(init.body) : undefined,
+    headers: body !== undefined ? { "content-type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    // A wrong current password on /password is a 401 too, but the session is still fine.
-    if (res.status === 401 && path !== "/login" && path !== "/password") onUnauthorized();
+    if (res.status === 401) {
+      cacheUser = null;
+      clearCache();
+      // A wrong password on /login or /password is a 401 too, but there the session is still fine.
+      if (path !== "/login" && path !== "/password") onUnauthorized();
+    }
     // Never show a bare HTTP code: a server error without a message gets a plain sentence.
     const msg = (data as { error?: string }).error ?? (res.status >= 500 ? "Algo falló en el servidor. Probá de nuevo en un rato." : "No se pudo completar. Probá de nuevo.");
     throw new ApiError(res.status, msg);
   }
   return data as T;
+}
+
+export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+  const method = init?.method ?? "GET";
+  if (method !== "GET") {
+    const data = await request<T>(path, method, init?.body);
+    if (path === "/logout") cacheUser = null;
+    clearCache();
+    return data;
+  }
+  const user = cacheUser;
+  const key = user !== null && isCacheable(method, path) ? cacheKey(user, path) : null;
+  const hit = key ? readCache(key) : null;
+  const ep = epoch;
+  const fetched = request<T>(path, method).then((data) => {
+    if (path === "/me") setCacheUser((data as unknown as { id: number }).id);
+    else if (key && ep === epoch && user === cacheUser) writeCache(key, JSON.stringify(data));
+    return data;
+  });
+  if (!hit) return fetched;
+  const at = location.pathname + location.search;
+  fetched.then(
+    (data) => {
+      // Same screen still open and the data really changed: re-mount it so it reads the fresh entry.
+      if (ep === epoch && at === location.pathname + location.search && JSON.stringify(data) !== JSON.stringify(hit.v)) onRetry();
+    },
+    () => {}, // a failed refresh keeps what the screen already shows
+  );
+  return hit.v as T;
 }
 
 export const unskip = (k: SkipRef) => api<{ deleted: number }>(`/agenda/skip?seriesId=${k.seriesId}&seriesIndex=${k.seriesIndex}`, { method: "DELETE" });

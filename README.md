@@ -55,6 +55,8 @@ AUTH_PEPPER=... npm run set-password -- otro@ejemplo.com --remote --random   # g
 
 `AUTH_PEPPER` es un secreto que se suma a cada contraseña antes de hashearla: si se filtrara la base, los hashes no sirven sin él. En local vive en `.dev.vars` (en `.gitignore`); en Cloudflare es un secret del Worker (ver [Deploy](#deploy)).
 
+**Caché del cliente:** los GET se guardan en `localStorage` (`sharvis:cache:<userId>:<ruta>`, hasta 7 días y 200 KB por entrada) y las pantallas se pintan al instante mientras se actualizan de fondo. Se borra entera al cerrar sesión, ante cualquier 401, al cambiar de usuario y después de cada escritura exitosa. Nunca se guardan `/login`, `/logout`, `/password` ni `/me`.
+
 ## API
 
 Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo las públicas, todas piden la cookie de sesión (si no, 401).
