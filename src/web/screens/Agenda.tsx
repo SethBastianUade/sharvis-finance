@@ -6,10 +6,10 @@ import { MonthNav } from "../components/MonthNav";
 import { StatementSheet, rowTitle } from "../components/StatementSheet";
 import { addMonth, monthRange } from "../../shared/dates";
 import { currentMonth } from "../../shared/agenda";
-import { usePath } from "../router";
+import { navigate, usePath } from "../router";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
-import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type SkipRef, type Weeks } from "../api";
+import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type Movement, type SkipRef, type Weeks } from "../api";
 import "./agenda.css";
 import { Loading, Sk, SkDays, SkTotals } from "../components/Skeleton";
 import { LoadError } from "../components/LoadError";
@@ -83,6 +83,7 @@ function Badges({ line }: { line: Line }) {
   return (
     <>
       {line.overdue && <span class="badge red">Vencido</span>}
+      {line.early && <span class="badge pos">Pagado ✓ (adelantado)</span>}
       {line.type === "statement" ? (
         line.paid && <span class="badge pos">Pagado ✓</span>
       ) : (
@@ -119,7 +120,12 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
       </span>
     </>
   );
-  // Statements always open (to see what is inside); single movements only while there is something to confirm.
+  // Statements always open (to see what is inside); single movements while there is something to confirm, and paid-ahead
+  // ones open the movement editor (change status or date, or delete).
+  if (line.early && r.id !== null) {
+    const m: Movement = { ...r, id: r.id, accountName: names.get(r.accountId) ?? "", toAccountName: r.toAccountId !== null ? names.get(r.toAccountId) ?? null : null, source: "manual" };
+    return <button class="item" onClick={() => navigate(`/cargar/${r.id}`, m)} aria-label={`${title}, pagado por adelantado, editar`}>{body}</button>;
+  }
   return statement || line.pending ? (
     <button class="item" onClick={() => onOpen(line, today)} aria-label={`${title}, ${line.pending ? "confirmar u omitir" : "ver detalle"}`}>{body}</button>
   ) : (
@@ -387,7 +393,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
 function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped }: { line: Line; today: string; accounts: Account[]; names: Names; onClose: () => void; onDone: () => void; onSkipped: (undo: SkipRef | null) => void }) {
   const r = line.rows[0]!;
   const [amount, setAmount] = useState(centsText(Math.abs(r.amountCents)));
-  const [date, setDate] = useState(r.date);
+  const [date, setDate] = useState(r.date > today ? today : r.date);
   const [accountId, setAccountId] = useState(String(r.accountId));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -414,7 +420,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
     const body = {
       ...target,
       ...(signed !== r.amountCents && { amountCents: signed }),
-      ...(date !== r.date && { date }),
+      ...(date !== r.date && { date }), // a future row confirmed today goes with today's date
       ...(Number(accountId) !== r.accountId && { accountId: Number(accountId) }),
     };
     void run(() => api("/agenda/confirm", { method: "POST", body }).then(onDone));
@@ -439,7 +445,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
         </label>
         <label class="field">
           <span>Fecha</span>
-          <input class="input" type="date" required value={date} max={r.date > today ? undefined : today} onInput={(e) => setDate(e.currentTarget.value)} />
+          <input class="input" type="date" required value={date} max={today} onInput={(e) => setDate(e.currentTarget.value)} />
         </label>
         <label class="field">
           <span>Cuenta</span>

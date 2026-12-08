@@ -131,6 +131,8 @@ export const agenda = new Hono<AppEnv>()
     const body = await parseBody(c, confirmBody);
     const d = db(c);
     const userId = uid(c);
+    // Confirming means it happened now: a later date would leave a "real" row in the future that looks stuck.
+    if (body.type !== "statement" && body.date !== undefined && body.date > todayAR()) throw fail(400, "La fecha no puede ser posterior a hoy: confirmar es marcarlo como pagado.");
 
     if (body.type === "row") {
       const found = await d

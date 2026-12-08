@@ -177,3 +177,20 @@ describe("currentMonth", () => {
     expect(currentMonth(h, [], "2026-12", 4000).endCents).toBe(4000);
   });
 });
+
+describe("paid ahead (real row dated after today)", () => {
+  const today = "2026-12-07";
+  it("is flagged early, not pending, and counted once", () => {
+    const early = row({ status: "real", date: "2026-12-09", cashDate: "2026-12-09", amountCents: 5000, myShareCents: 5000 });
+    const pend = row({ status: "previsto", date: "2026-12-10", cashDate: "2026-12-10", amountCents: 2000, myShareCents: 2000 });
+    const due = dueItems([early, pend], accounts, 100000, today, "2026-12-31");
+    const lines = due.days.flatMap((d) => d.lines);
+    expect(lines.map((l) => [l.cashDate, l.early, l.pending])).toEqual([["2026-12-09", true, false], ["2026-12-10", false, true]]);
+    expect(due.endCents).toBe(100000 - 5000 - 2000);
+    expect(due.pendienteCents).toBe(0);
+  });
+  it("a real row dated today or earlier is not early", () => {
+    const l = dueItems([row({ status: "real", cashDate: "2026-12-07", amountCents: 100, myShareCents: 100 })], accounts, 0, today, "2026-12-31").days.flatMap((d) => d.lines);
+    expect(l.every((x) => !x.early)).toBe(true);
+  });
+});

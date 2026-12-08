@@ -144,6 +144,8 @@ export interface Line {
   pendingCents: number;
   pending: boolean;
   overdue: boolean;
+  /** Confirmed ahead of its date (real, dated after today). */
+  early: boolean;
   /** Card statements: what is still unpaid, and whether it is fully paid. */
   outstandingCents?: number;
   totalCents?: number;

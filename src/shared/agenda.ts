@@ -36,6 +36,8 @@ export interface Line {
   pendingCents: number;
   pending: boolean;
   overdue: boolean;
+  /** A single movement already confirmed (real) but dated after today: paid ahead. Counted once, like any real row. */
+  early: boolean;
   /** Statements only: purchases minus refunds, what linked payments cover, and what is left. */
   totalCents?: number;
   paidCents?: number;
@@ -62,7 +64,7 @@ export function toLines(rows: AgendaRow[], accounts: AccountRow[], today: IsoDat
     if (r.currency !== "ARS") continue; // shortcut: ARS only, like summary.ts
     const card = map.get(r.accountId)?.kind === "tarjeta";
     const key = card ? `s:${r.accountId}:${r.cashDate}` : r.id !== null ? `m:${r.id}` : `v:${r.seriesId}:${r.seriesIndex}`;
-    const l = lines.get(key) ?? { key, type: card ? "statement" : "movement", cashDate: r.cashDate, accountId: r.accountId, rows: [], effectCents: 0, pendingCents: 0, pending: false, overdue: false, ...(card && { totalCents: 0 }) };
+    const l = lines.get(key) ?? { key, type: card ? "statement" : "movement", cashDate: r.cashDate, accountId: r.accountId, rows: [], effectCents: 0, pendingCents: 0, pending: false, overdue: false, early: false, ...(card && { totalCents: 0 }) };
     l.rows.push(r);
     lines.set(key, l);
     if (card) {
@@ -75,7 +77,7 @@ export function toLines(rows: AgendaRow[], accounts: AccountRow[], today: IsoDat
       l.pendingCents += e;
       l.pending = true;
       l.overdue = r.cashDate < today;
-    }
+    } else if (r.cashDate > today) l.early = true;
   }
   for (const l of lines.values()) {
     if (l.type !== "statement") continue;

@@ -48,6 +48,14 @@ describe("multi-tenant isolation", () => {
     mov = (await call(a, "POST", "/movements", { kind: "gasto", status: "previsto", date: "2026-12-02", accountId: bank, conceptId: concept, amountCents: 1000 })).body.ids[0];
   });
 
+  it("confirm rejects a date after today and accepts today", async () => {
+    const future = await call(a, "POST", "/agenda/confirm", { type: "row", id: mov, date: "2099-01-01" });
+    expect(future.status).toBe(400);
+    expect(future.body.error).toMatch(/posterior a hoy/);
+    const today = new Date(Date.now() - 3 * 3_600_000).toISOString().slice(0, 10);
+    expect((await call(a, "POST", "/agenda/confirm", { type: "row", id: mov, date: today })).status).toBe(200);
+  });
+
   it("lists only the caller's own rows", async () => {
     for (const path of ["/accounts", "/groups", "/concepts", "/movements?month=2026-12"]) {
       expect((await call(b, "GET", path)).body, path).toEqual([]);
