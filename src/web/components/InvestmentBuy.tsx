@@ -7,6 +7,8 @@ import { todayAR } from "../../shared/dates";
 import { arsCents, formatPrice, parsePrice, parseQuantity, priceUnits, type PositionType } from "../../shared/investments";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account } from "../api";
+import { enterKey } from "../keyboard";
+import { SaveBar } from "./SaveBar";
 import { Sheet } from "./Sheet";
 import { Loading, Sk } from "./Skeleton";
 
@@ -57,6 +59,7 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
     setTried(true);
     setError("");
     if (!/^[A-Za-z0-9.\-]{1,30}$/.test(ticker) || !q || !p || account.currency !== "ARS") return;
+    (document.activeElement as HTMLElement | null)?.blur(); // close the keyboard
     setBusy(true);
     try {
       const r = await api<{ merged: boolean }>("/investments", {
@@ -100,7 +103,7 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
           </button>
         ) : (
           <input id="ticker" class="input" aria-labelledby="ticker-l" maxLength={30} autocapitalize="characters" autocomplete="off" value={ticker}
-            placeholder={type === "otro" ? "FCI-MM" : "Escribilo"} onInput={(x) => setTicker(x.currentTarget.value.toUpperCase())} {...invalid("ticker")} />
+            placeholder={type === "otro" ? "FCI-MM" : "Escribilo"} onInput={(x) => setTicker(x.currentTarget.value.toUpperCase())} {...enterKey("cantidad")} {...invalid("ticker")} />
         )}
         {errOf("ticker")}
       </div>
@@ -108,12 +111,12 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
       <div class="row">
         <label class="field">
           <span>{per ? "Cantidad (VN)" : "Cantidad"}</span>
-          <input id="cantidad" class="input" inputMode="decimal" autocomplete="off" value={qty} placeholder={type === "cripto" ? "0,0005" : "10"} onInput={(x) => setQty(x.currentTarget.value)} {...invalid("cantidad")} />
+          <input id="cantidad" class="input" inputMode="decimal" autocomplete="off" value={qty} placeholder={type === "cripto" ? "0,0005" : "10"} onInput={(x) => setQty(x.currentTarget.value)} {...enterKey("precio")} {...invalid("cantidad")} />
           {errOf("cantidad")}
         </label>
         <label class="field">
           <span>Precio{per}{currency === "USD" ? " (US$)" : ""}</span>
-          <input id="precio" class="input" inputMode="decimal" autocomplete="off" value={price} placeholder="0" onInput={(x) => setPrice(x.currentTarget.value)} {...invalid("precio")} />
+          <input id="precio" class="input" inputMode="decimal" autocomplete="off" value={price} placeholder="0" onInput={(x) => setPrice(x.currentTarget.value)} {...enterKey()} {...invalid("precio")} />
           {errOf("precio")}
         </label>
       </div>
@@ -144,16 +147,13 @@ export function InvestmentBuy({ account, accounts, header, onDone }: { account: 
         </label>
       )}
 
-      <div class="savebar">
-        {error && <p class="error" role="alert">{error}</p>}
-        <button class="btn" disabled={busy}>{busy ? "Guardando…" : "Guardar compra"}</button>
-      </div>
+      <SaveBar error={error} busy={busy} label="Guardar compra" />
 
       {picking && (
         <Sheet title="Instrumento" onClose={() => setPicking(false)}>
           <label class="field">
             <span class="sr-only">Buscar instrumento</span>
-            <input class="input" type="search" placeholder="Buscar ticker" autoFocus autocapitalize="characters" value={query} onInput={(x) => setQuery(x.currentTarget.value)} />
+            <input class="input" type="search" placeholder="Buscar ticker" autoFocus autocapitalize="characters" value={query} onInput={(x) => setQuery(x.currentTarget.value)} {...enterKey()} />
           </label>
           <ul class="pick">
             {shown.map((t) => (

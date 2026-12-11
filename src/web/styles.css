@@ -239,7 +239,7 @@ details.settings[open] { padding-bottom: 16px; }
 .overdue h2 { color: var(--neg); font-family: var(--font-ui); font-size: var(--fs-h2); text-transform: none; }
 /* "Omitido · Deshacer" above the bottom nav. */
 /* Cargar: no nav; the save bar sticks to the bottom instead. */
-.screen.entry { padding-bottom: 0; display: flex; flex-direction: column; }
+.screen.entry { padding-bottom: var(--kb, 0px); display: flex; flex-direction: column; } /* --kb: keyboard height, set by useKeyboard */
 /* a short form still keeps Guardar at the bottom of the screen, where the thumb is */
 .entry form { flex: 1; display: flex; flex-direction: column; }
 .entry .seg { margin-top: 8px; }
@@ -254,12 +254,14 @@ details.settings[open] { padding-bottom: 16px; }
 details.more { margin: 16px 0 20px; border-top: 1px solid var(--line); }
 details.more > summary { color: var(--ink); }
 .savebar {
-  position: sticky; bottom: 0; z-index: 4; margin: auto calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+  position: sticky; bottom: var(--kb, 0px); z-index: 4; margin: auto calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
   background: rgba(3, 6, 15, 0.9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line);
-  display: grid; gap: 10px;
+  display: flex; flex-wrap: wrap; gap: 10px;
 }
-.savebar.two { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
-.savebar .error { grid-column: 1 / -1; margin: 0; }
+.kb-open .savebar { padding-bottom: 12px; } /* the keyboard already covers the home-indicator area */
+.savebar .btn { flex: 1 1 0; min-height: var(--tap); }
+.savebar .btn.grow { flex-grow: 2; }
+.savebar .error { flex: 1 0 100%; margin: 0; }
 .pick { list-style: none; margin: 12px 0 0; padding: 0; max-height: 55dvh; overflow: auto; }
 .pick button { width: 100%; min-height: var(--tap); text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font-size: var(--fs-body); cursor: pointer; padding: 0 4px; }
 .pick button[aria-pressed="true"] { color: var(--accent-2); }

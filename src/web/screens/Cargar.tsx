@@ -6,7 +6,9 @@ import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareFo
 import { formatAmountInput, formatMoney, parseMoney, shareCents } from "../../shared/money";
 import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
 import { InvestmentBuy } from "../components/InvestmentBuy";
+import { SaveBar } from "../components/SaveBar";
 import { Sheet } from "../components/Sheet";
+import { enterKey } from "../keyboard";
 import { flash, inAppHistory, navigate } from "../router";
 import { Loading, Sk } from "../components/Skeleton";
 
@@ -233,6 +235,7 @@ export function Cargar({ editId }: { editId: number | null }) {
       });
       return;
     }
+    (document.activeElement as HTMLElement | null)?.blur(); // close the keyboard
 
     const body = {
       status,
@@ -376,7 +379,7 @@ export function Cargar({ editId }: { editId: number | null }) {
             {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
             <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
-              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => onAmountInput(x, amount, setAmount)} {...invalid("importe")} />
+              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => onAmountInput(x, amount, setAmount)} {...enterKey()} {...invalid("importe")} />
             </span>
           </div>
           {errOf("importe")}
@@ -480,7 +483,7 @@ export function Cargar({ editId }: { editId: number | null }) {
                     </div>
                     <label>
                       <span class="sr-only">Mi parte</span>
-                      <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => (shareMode === "amount" ? onAmountInput(x, shareText, setShareText) : setShareText(x.currentTarget.value))} {...invalid("parte")} />
+                      <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => (shareMode === "amount" ? onAmountInput(x, shareText, setShareText) : setShareText(x.currentTarget.value))} {...enterKey()} {...invalid("parte")} />
                     </label>
                   </div>
                   {errOf("parte")}
@@ -500,7 +503,7 @@ export function Cargar({ editId }: { editId: number | null }) {
               </div>
               {repeat === "months" && (
                 <label class="check">
-                  <input class="input" style={{ width: 90 }} type="number" min={2} max={120} value={months} onInput={(x) => setMonths(Math.max(2, Number(x.currentTarget.value) || 2))} /> meses
+                  <input class="input" style={{ width: 90 }} type="number" min={2} max={120} value={months} onInput={(x) => setMonths(Math.max(2, Number(x.currentTarget.value) || 2))} {...enterKey()} /> meses
                 </label>
               )}
             </div>
@@ -516,7 +519,7 @@ export function Cargar({ editId }: { editId: number | null }) {
 
           <label class="field">
             <span>Nota</span>
-            <textarea class="input" maxLength={500} value={note} onInput={(x) => setNote(x.currentTarget.value)} />
+            <textarea class="input" maxLength={500} value={note} onInput={(x) => setNote(x.currentTarget.value)} {...enterKey()} />
           </label>
 
           {!e && (kind === "ajuste" ? (
@@ -526,11 +529,9 @@ export function Cargar({ editId }: { editId: number | null }) {
           ))}
         </details>
 
-        <div class={`savebar${e ? " two" : ""}`}>
-          {error && <p class="error" role="alert">{error}</p>}
+        <SaveBar error={error} busy={busy} label="Guardar">
           {e && <button type="button" class="btn danger" disabled={busy} onClick={remove}>Borrar</button>}
-          <button class="btn" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</button>
-        </div>
+        </SaveBar>
       </form>
       )}
 
@@ -538,7 +539,7 @@ export function Cargar({ editId }: { editId: number | null }) {
         <Sheet title="Concepto" onClose={() => setPicking(false)}>
           <label class="field">
             <span class="sr-only">Buscar concepto</span>
-            <input class="input" type="search" placeholder="Buscar" value={query} onInput={(x) => setQuery(x.currentTarget.value)} />
+            <input class="input" type="search" placeholder="Buscar" value={query} onInput={(x) => setQuery(x.currentTarget.value)} {...enterKey()} />
           </label>
           <ul class="pick">
             {filtered.map((c) => (
