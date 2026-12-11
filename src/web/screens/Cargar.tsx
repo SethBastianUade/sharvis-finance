@@ -3,7 +3,7 @@ import { installmentDue } from "../../shared/cards";
 import { arsFromUsd } from "../../shared/fx";
 import { addDays, addMonth } from "../../shared/dates";
 import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
-import { formatMoney, parseMoney, shareCents } from "../../shared/money";
+import { formatAmountInput, formatMoney, parseMoney, shareCents } from "../../shared/money";
 import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
 import { InvestmentBuy } from "../components/InvestmentBuy";
 import { Sheet } from "../components/Sheet";
@@ -14,6 +14,27 @@ type Kind = Movement["kind"];
 const KINDS: [Kind, string][] = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["transfer", "Mover plata"]];
 const KIND_LABEL: Record<Kind, string> = { gasto: "Gasto", ingreso: "Ingreso", transfer: "Mover plata", ajuste: "Ajuste de saldo" };
 const today = () => new Date().toLocaleDateString("sv"); // local YYYY-MM-DD
+/** Reformats an amount input as it is typed and keeps the caret on the same digit. Backspace over a dot erases the digit before it. */
+function onAmountInput(ev: Event, prev: string, set: (v: string) => void) {
+  const el = ev.currentTarget as HTMLInputElement;
+  const type = (ev as InputEvent).inputType ?? "";
+  const del = type.startsWith("delete");
+  let raw = el.value;
+  let caret = el.selectionStart ?? raw.length;
+  if (del && raw !== prev && formatAmountInput(raw, false) === prev) {
+    const at = type === "deleteContentForward" ? caret : caret - 1;
+    raw = raw.slice(0, Math.max(0, at)) + raw.slice(at + 1);
+    caret = Math.max(0, at);
+  }
+  const next = formatAmountInput(raw, !del);
+  const sig = (raw.slice(0, caret).match(/[\d,]/g) ?? []).length;
+  let pos = caret >= raw.length ? next.length : 0;
+  if (pos === 0 && sig) for (let seen = 0; pos < next.length && seen < sig; pos++) if (/[\d,]/.test(next[pos]!)) seen++;
+  el.value = next;
+  el.setSelectionRange(pos, pos);
+  set(next);
+}
+
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
 const conceptKindsOf = (k: Kind) => (k === "gasto" ? ["gasto"] : k === "ingreso" ? ["ingreso", "reintegro"] : []);
 /** Only gastos go on a card; income, transfers and adjustments move real money. */
@@ -355,7 +376,7 @@ export function Cargar({ editId }: { editId: number | null }) {
             {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
             <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
-              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => setAmount(x.currentTarget.value)} {...invalid("importe")} />
+              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => onAmountInput(x, amount, setAmount)} {...invalid("importe")} />
             </span>
           </div>
           {errOf("importe")}
@@ -459,7 +480,7 @@ export function Cargar({ editId }: { editId: number | null }) {
                     </div>
                     <label>
                       <span class="sr-only">Mi parte</span>
-                      <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => setShareText(x.currentTarget.value)} {...invalid("parte")} />
+                      <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => (shareMode === "amount" ? onAmountInput(x, shareText, setShareText) : setShareText(x.currentTarget.value))} {...invalid("parte")} />
                     </label>
                   </div>
                   {errOf("parte")}

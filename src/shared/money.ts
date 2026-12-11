@@ -11,6 +11,32 @@ export function parseMoney(input: string): number | null {
   return Number(int) * 100 + Number(dec.padEnd(2, "0"));
 }
 
+/**
+ * Live formatting of a typed amount: "1234567,5" → "1.234.567,5". Comma is the decimal separator (max 2 decimals).
+ * A dot is read as decimal when it is last ("12.") or has 1–2 digits after it ("12.5"); `dotIsDecimal=false` (deleting)
+ * always reads dots as thousands, so erasing a digit of "1.000" gives "100", not "1,00".
+ */
+export function formatAmountInput(raw: string, dotIsDecimal = true): string {
+  const s = raw.replace(/[^\d.,]/g, "");
+  let int: string;
+  let dec: string | null = null;
+  const comma = s.indexOf(",");
+  const dots = s.split(".").length - 1;
+  const lastDot = s.lastIndexOf(".");
+  if (comma >= 0) {
+    int = s.slice(0, comma);
+    dec = s.slice(comma + 1);
+  } else if (dotIsDecimal && dots === 1 && s.length - lastDot - 1 <= 2) {
+    int = s.slice(0, lastDot);
+    dec = s.slice(lastDot + 1);
+  } else int = s;
+  int = int.replace(/\D/g, "").replace(/^0+(?=\d)/, "");
+  if (dec === null && !int) return "";
+  if (!int) int = "0";
+  const grouped = int.replace(/\B(?=(\d{3})+$)/g, ".");
+  return dec === null ? grouped : `${grouped},${dec.replace(/\D/g, "").slice(0, 2)}`;
+}
+
 const whole = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 0 });
 const cents2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

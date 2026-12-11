@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { installmentDue, purchaseDateIn, statementDates, statementFor } from "../src/shared/cards";
 import { addDays, addMonths, isIsoDate, monthRange, weekday } from "../src/shared/dates";
-import { formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
+import { formatAmountInput, formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
 
 describe("dates", () => {
   it("adds months clamping to the end of shorter months", () => {
@@ -166,5 +166,37 @@ describe("patchRow", () => {
     expect(patchRow(row, { amountCents: 3000, share: { mode: "amount", value: 100 } }, bank, "gasto", null).myShareCents).toBe(100);
     expect(patchRow(row, { share: { mode: "pct", value: 100 } }, bank, "gasto", null).myShareCents).toBe(1000);
     expect(patchRow({ ...row, myShareCents: null }, { amountCents: 3000 }, bank, "ingreso", null).myShareCents).toBeNull();
+  });
+});
+
+describe("formatAmountInput", () => {
+  it("groups thousands and keeps the decimal comma", () => {
+    expect(formatAmountInput("1000")).toBe("1.000");
+    expect(formatAmountInput("100000")).toBe("100.000");
+    expect(formatAmountInput("1234567,5")).toBe("1.234.567,5");
+    expect(formatAmountInput("1.234.567,89")).toBe("1.234.567,89");
+  });
+  it("cleans input", () => {
+    expect(formatAmountInput("")).toBe("");
+    expect(formatAmountInput("abc")).toBe("");
+    expect(formatAmountInput("007")).toBe("7");
+    expect(formatAmountInput("0,5")).toBe("0,5");
+    expect(formatAmountInput(",5")).toBe("0,5");
+    expect(formatAmountInput("1,2,3")).toBe("1,23");
+    expect(formatAmountInput("10,999")).toBe("10,99");
+    expect(formatAmountInput("12,")).toBe("12,");
+  });
+  it("reads a dot as the decimal comma only when it cannot be a thousands group", () => {
+    expect(formatAmountInput("12.")).toBe("12,");
+    expect(formatAmountInput("12.5")).toBe("12,5");
+    expect(formatAmountInput("12.50")).toBe("12,50");
+    expect(formatAmountInput("1.000")).toBe("1.000");
+    expect(formatAmountInput("1.0005")).toBe("10.005");
+    expect(formatAmountInput("1.000.000")).toBe("1.000.000");
+    expect(formatAmountInput("1.00", false)).toBe("100");
+  });
+  it("round-trips through parseMoney", () => {
+    for (const [raw, cents] of [["1.000", 100000], ["1.234,56", 123456], ["10,5", 1050], ["1000", 100000], ["1234567,5", 123456750], ["0,05", 5], ["12.5", 1250]] as const)
+      expect(parseMoney(formatAmountInput(raw))).toBe(cents);
   });
 });
