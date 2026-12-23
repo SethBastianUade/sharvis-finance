@@ -66,7 +66,7 @@ export function Inversiones() {
             <strong class="figure">{formatMoney(inv.totalCents, "ARS", true)}</strong>
             <p class="muted" style={{ margin: "6px 0 0" }}>
               {inv.totalUsdCents !== null && inv.mep ? (
-                <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD")}</span> al MEP <span class="num">{formatPrice(inv.mep.priceE6)}</span></>
+                <>≈ <span class="num">{formatMoney(inv.totalUsdCents, "USD", true)}</span> al MEP <span class="num">{formatPrice(inv.mep.priceE6)}</span></>
               ) : "Sin cotización del dólar MEP todavía"}
             </p>
             <div class="day-head" style={{ alignItems: "center" }}>
@@ -133,7 +133,7 @@ function PositionRow({ p, onOpen, checkedDay }: { p: InvPosition; onOpen: () => 
         <span class="grow">
           <span class="title">
             {p.ticker}
-            {p.priceFrom === "manual" && <span class="badge gray">manual</span>}
+            {p.priceFrom === "manual" && <span class="badge">manual</span>}
             {p.priceFrom === null && <span class="badge red">sin precio</span>}
           </span>
           <span class="sub"><span class="num">{formatQuantity(p.quantityE8)}</span>{vn(p.type) ? " VN" : ""} · {p.accountName}</span>
@@ -143,9 +143,9 @@ function PositionRow({ p, onOpen, checkedDay }: { p: InvPosition; onOpen: () => 
           </span>
         </span>
         <span style={{ textAlign: "right" }}>
-          <span class="money" style={{ display: "block", fontSize: "var(--fs-stat)" }}>{p.valueCents === null ? "—" : formatMoney(p.valueCents, "ARS", true)}</span>
+          <span class="money" style={{ display: "block" }}>{p.valueCents === null ? "—" : formatMoney(p.valueCents, "ARS", true)}</span>
           {p.resultCents !== null && (
-            <span class="sub num"><span class={signClass(p.resultCents)}>{formatMoney(p.resultCents, "ARS", true)} · {pct(p.resultBp)}</span></span>
+            <span class="change num"><span class={signClass(p.resultCents)}>{p.resultCents > 0 ? "+ " : ""}{formatMoney(p.resultCents, "ARS", true)} · {pct(p.resultBp)}</span></span>
           )}
         </span>
       </button>

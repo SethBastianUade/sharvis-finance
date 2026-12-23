@@ -38,7 +38,7 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
       <Loading>
         <section class="card">
           <div class="day-head"><h2><Sk w={140} /></h2><span class="money"><Sk w={90} /></span></div>
-          <p class="muted" style={{ margin: "4px 0 12px" }}><Sk w="70%" /></p>
+          <p class="muted" style={{ margin: "4px 0 0" }}><Sk w="70%" /></p>
           <span class="btn block" style={{ visibility: "hidden" }}>Pagar resumen</span>
         </section>
       </Loading>
@@ -58,11 +58,11 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
     <section class="card">
       <div class="day-head">
         <h2>Resumen actual</h2>
-        <span class="money">{formatMoney(total(cur.line), card.currency, true)}</span>
+        <span class={cur.status === "pagado" ? "money" : "money debt"}>{formatMoney(total(cur.line), card.currency)}</span>
       </div>
-      <p style={{ margin: "4px 0 12px" }}>
+      <p style={{ margin: "4px 0 0" }}>
         <span class={cur.status === "vencido" ? "neg" : cur.status === "pagado" ? "pos" : "muted"}>{statusText(cur.status, cur.closing, cur.line.cashDate)}</span>
-        {payable && owed !== total(cur.line) && <span class="muted"> · falta {formatMoney(owed, card.currency, true)}</span>}
+        {payable && owed !== total(cur.line) && <span class="muted"> · falta {formatMoney(owed, card.currency)}</span>}
       </p>
       <button class={payable ? "btn block" : "btn secondary block"} onClick={() => setOpen(cur.line)}>{payable ? "Pagar resumen" : "Ver compras"}</button>
       {next && (
@@ -73,7 +73,7 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
                 <span class="title">Próximo resumen</span>
                 <span class="sub">{statusText(next.status, next.closing, next.line.cashDate)}</span>
               </span>
-              <span class="money">{formatMoney(total(next.line), card.currency, true)}</span>
+              <span class={next.status === "pagado" ? "money" : "money debt"}>{formatMoney(total(next.line), card.currency)}</span>
             </button>
           </li>
         </ul>

@@ -1,6 +1,6 @@
 // Radial shader background, adapted from a 21st.dev community component (radial-shader.tsx) for Preact.
 // Changes: loop counter initialised, unused mouse input dropped, pauses while the tab is hidden,
-// a single still frame under prefers-reduced-motion, and a plain CSS background when WebGL2 is missing.
+// a single still frame under prefers-reduced-motion, a navy/blue tint, and a plain CSS background when WebGL2 is missing.
 import { useEffect, useRef } from "preact/hooks";
 
 const FRAG = `#version 300 es
@@ -21,7 +21,12 @@ void main(){
     float gate = smoothstep(0.0, 0.6, cos(a));
     o += 0.02 / denom * gate * (1.0 + sin(a - i + vec4(0.0, 0.2, 0.5, 0.0)));
   }
-  fragColor = vec4(tanh(o).rgb, 1.0);
+  float l = dot(tanh(o).rgb, vec3(1.0 / 3.0));
+  vec3 c = mix(vec3(0.016, 0.024, 0.043), vec3(0.118, 0.227, 0.541), smoothstep(0.0, 0.35, l)); // #04060b -> #1e3a8a
+  c = mix(c, vec3(0.141, 0.337, 0.847), smoothstep(0.35, 0.65, l)); // #2456d8
+  c = mix(c, vec3(0.663, 0.741, 0.902), smoothstep(0.65, 1.0, l)); // #a9bde6
+  c = mix(c, vec3(0.93, 0.95, 0.98), smoothstep(0.93, 1.0, l)); // bright core, towards --ink
+  fragColor = vec4(c, 1.0);
 }`;
 
 const VERT = `#version 300 es

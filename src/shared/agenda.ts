@@ -143,7 +143,7 @@ export interface Block {
 }
 
 /**
- * The month in four blocks (1–7, 8–14, 15–21, 22–end) with Entra / Sale / Queda for Disponible.
+ * The month in four blocks (1–7, 8–14, 15–21, 22–end) with Entra / Sale / Saldo for Disponible.
  * `openingCents`: Disponible the day before the month starts (real for past and current months, projected ahead).
  * `rows`: everything with a cash date in the month. `carriedPendingCents`: overdue pending rows of earlier months.
  * Pending rows whose date passed are listed in their block but counted on today's, so the balance never

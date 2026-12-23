@@ -60,7 +60,7 @@ export interface Projection {
   }[];
   inflationAdjust: InflationAdjust;
 }
-/** "Te alcanza hasta" (GET /runway): scenario A month by month, and coverage with no income (scenario B). */
+/** "Te alcanza" (GET /runway): scenario A month by month, and coverage with no income (scenario B). */
 export interface Runway {
   today: string;
   closedMonths: string[];

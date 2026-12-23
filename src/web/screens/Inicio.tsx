@@ -7,7 +7,8 @@ import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
 import { ProjectionChart } from "./Proyeccion";
 import { Loading, Sk, SkBars, SkChart, SkTotals } from "../components/Skeleton";
-import { coverageText, runsOutText } from "./Cobertura";
+import { coverageText, runsOutLabel, runsOutText } from "./Cobertura";
+import { share } from "./Gastos";
 import { convProjection, RealChip, RealTag, useRealView } from "../real";
 import { MonthNav } from "../components/MonthNav";
 import { SpendHelp } from "../components/SpendHelp";
@@ -38,7 +39,7 @@ function useReducedMotion() {
 }
 
 /** `big`: a card that shows words (a date) instead of an amount. */
-interface Kpi { title: string; cents: number; footer: string; to: string; big?: { value: string; unit: string; text: string } }
+interface Kpi { title: string; cents: number; footer: string; to: string; signed?: boolean; big?: { value: string; unit: string; text: string } }
 
 function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) => number, real: boolean): Kpi[] {
   const k = s.kpis, m = s.month;
@@ -47,7 +48,7 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
   const vsCpi = k.cpi ? ` · IPC ${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? " (esperado)" : ""}` : "";
   const runway: Kpi[] = r
     ? [{
-        title: "Te alcanza\nhasta", cents: 0, footer: `Sin cobrar: ${coverageText(r)}`, to: "/cobertura",
+        title: runsOutLabel(r).replace("alcanza ", "alcanza\n"), cents: 0, footer: `Sin cobrar: ${coverageText(r)}`, to: "/cobertura",
         big: r.runsOutMonth
           ? { value: short(r.runsOutMonth), unit: r.runsOutMonth.slice(0, 4), text: runsOutText(r) }
           : { value: `+${r.months.length}`, unit: "meses", text: runsOutText(r) },
@@ -57,7 +58,7 @@ function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) =>
     { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
     { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}` },
     { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}` },
-    { title: `Te queda en\n${long(m)}`, cents: c(k.finDeMes.cents, m), footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
+    { title: `Resultado de\n${long(m)}`, cents: c(k.finDeMes.cents, m), signed: true, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
     ...runway,
     { title: "Invertido", cents: k.invertidoCents, footer: "Al precio de hoy, con el efectivo del broker", to: "/inversiones" },
     { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
@@ -126,7 +127,7 @@ export function Inicio({ userId }: { userId: number }) {
         <section class="card">
           <div class="day-head">
             <h2>Proyección a 12 meses <RealTag months={proj.months.map((m) => m.month)} /></h2>
-            <a href="/proyeccion" class="link">Ver detalle →</a>
+            <a href="/proyeccion" class="link" style={{ paddingRight: 0 }} aria-label="Ver detalle de la proyección">Ver →</a>
           </div>
           <ProjectionChart p={convProjection(proj, v.c)} real={v.on} />
         </section>
@@ -186,8 +187,8 @@ function KpiList({ items }: { items: Kpi[] }) {
       {items.map((k) => (
         <li key={k.title}>
           <a href={k.to} class="kpi-link">
-            <span class="sub">{k.title.replace("\n", " ")} <span aria-hidden="true">→</span></span>
-            <strong class={k.cents < 0 ? "neg" : undefined}>{k.big ? k.big.text : formatMoney(k.cents)}</strong>
+            <span class="sub">{k.title.replace("\n", " ")}{"\u00a0"}<span aria-hidden="true">→</span></span>
+            <strong class={k.cents < 0 ? "neg" : k.signed && k.cents > 0 ? "pos" : undefined}>{k.signed && k.cents > 0 ? "+ " : ""}{k.big ? k.big.text : formatMoney(k.cents, "ARS", true)}</strong>
             <span class="sub">{k.footer}</span>
           </a>
         </li>
@@ -203,19 +204,19 @@ function Patrimonio({ s }: { s: Summary }) {
   return (
     <section class="card">
       <h2>Tu patrimonio hoy</h2>
-      <strong class={`figure ${total < 0 ? "neg" : ""}`}>{formatMoney(total)}</strong>
+      <strong class={`figure ${total < 0 ? "neg" : ""}`}>{formatMoney(total, "ARS", true)}</strong>
       <ul class="bars" style={{ marginTop: 8 }}>
-        {([["Disponible", k.disponibleCents], ["Invertido", k.invertidoCents], ["Prestado", k.prestadoCents]] as const).map(([name, cents]) => (
+        {([["Disponible hoy", k.disponibleCents], ["Invertido", k.invertidoCents], ["Prestado", k.prestadoCents]] as const).map(([name, cents]) => (
           <li key={name}>
             <span class="title">{name}</span>
-            <span class={`money ${cents < 0 ? "neg" : ""}`}>{formatMoney(cents)}</span>
+            <span class={`money ${cents < 0 ? "neg" : ""}`}>{formatMoney(cents, "ARS", true)}</span>
           </li>
         ))}
       </ul>
       {real !== null && (
         <p class="muted" style={{ marginBottom: 0 }}>
           {capital(long(s.month))} vs. {long(addMonth(s.month, -1))}, ajustado por inflación:{" "}
-          <strong class={real > 0 ? "neg" : "pos"}>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
+          <strong>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
         </p>
       )}
     </section>
@@ -234,9 +235,11 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
     netCents: c(s.summary.netCents, m), gastosCashCents: c(s.summary.gastosCashCents, m),
     groups: s.summary.groups.map((g) => ({ ...g, myShareCents: c(g.myShareCents, m), cashCents: c(g.cashCents, m) })),
   };
+  // Same figure as the "Resultado de <mes>" card, which counts overdue pending items in the current month.
+  // shortcut: the API projects at most 36 months; past that only the month's own net is right.
+  const result = m > addMonth(s.today.slice(0, 7), 35) ? t.netCents : c(s.kpis.finDeMes.cents, m);
   const essential = t.groups.filter((g) => g.essential);
   const other = t.groups.filter((g) => !g.essential);
-  const max = Math.max(1, ...t.groups.map((g) => g.myShareCents));
   const block = (title: string, gs: typeof t.groups) =>
     gs.length > 0 && (
       <>
@@ -245,8 +248,8 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
           {gs.map((g) => (
             <li key={g.groupId}>
               <span class="title">{g.name}</span>
-              <span class="money">{formatMoney(g.myShareCents)}</span>
-              <span class="bar" aria-hidden="true"><span style={{ width: `${(g.myShareCents / max) * 100}%` }} /></span>
+              <span class="money">{formatMoney(g.myShareCents, "ARS", true)} <span class="sub pct">{share(g.myShareCents, t.consumisteCents)}</span></span>
+              <span class="bar" aria-hidden="true"><span style={{ width: share(g.myShareCents, t.consumisteCents) }} /></span>
             </li>
           ))}
         </ul>
@@ -257,19 +260,20 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
       <h2 style={{ marginBottom: 0 }}>Resumen del mes <RealTag month={m} /></h2>
       <MonthNav month={m} onChange={onMonth} />
       <div class="totals">
-        <div><span class="sub">Consumiste</span><strong>{formatMoney(t.consumisteCents)}</strong></div>
-        <div><span class="sub">Pagás</span><strong>{formatMoney(t.gastosMyShareCents)}</strong></div>
-        <div><span class="sub">Ingresos</span><strong class="pos">{formatMoney(t.ingresosCents)}</strong></div>
-        <div><span class="sub">Resultado</span><strong class={t.netCents < 0 ? "neg" : "pos"}>{formatMoney(t.netCents)}</strong></div>
+        <div><span class="sub">Consumiste</span><strong>{formatMoney(t.consumisteCents, "ARS", true)}</strong></div>
+        <div><span class="sub">Pagás</span><strong>{formatMoney(t.gastosMyShareCents, "ARS", true)}</strong></div>
+        <div><span class="sub">Ingresos</span><strong class="pos">{formatMoney(t.ingresosCents, "ARS", true)}</strong></div>
+        <div><span class="sub">Resultado</span><strong class={result < 0 ? "neg" : result > 0 ? "pos" : undefined}>{result > 0 ? "+ " : ""}{formatMoney(result, "ARS", true)}</strong></div>
       </div>
+      {result !== t.netCents && <p class="muted" style={{ margin: "4px 0 0" }}>Incluye lo vencido de meses anteriores.</p>}
       <SpendHelp />
       {(t.reintegrosCents > 0 || t.gastosCashCents !== t.gastosMyShareCents) && (
         <p class="muted" style={{ margin: "4px 0 0" }}>
-          {t.reintegrosCents > 0 && <>Reintegros: {formatMoney(t.reintegrosCents)}. </>}
-          {t.gastosCashCents !== t.gastosMyShareCents && <>Sale en total, con la parte de otros: {formatMoney(t.gastosCashCents)}.</>}
+          {t.reintegrosCents > 0 && <>Reintegros: {formatMoney(t.reintegrosCents, "ARS", true)}. </>}
+          {t.gastosCashCents !== t.gastosMyShareCents && <>Sale en total, con la parte de otros: {formatMoney(t.gastosCashCents, "ARS", true)}.</>}
         </p>
       )}
-      {t.groups.length > 0 && <h3 class="sub" style={{ margin: "14px 0 0" }}>En qué consumiste</h3>}
+      {t.groups.length > 0 && <h3 style={{ margin: "18px 0 0", fontSize: "var(--fs-body)" }}>En qué consumiste</h3>}
       {block("Esenciales", essential)}
       {block("No esenciales", other)}
       {t.groups.length === 0 && <p class="muted">Sin gastos este mes.</p>}

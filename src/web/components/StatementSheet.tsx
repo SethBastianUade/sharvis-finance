@@ -45,7 +45,8 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
   }
   return (
     <Sheet title={`${names.get(line.accountId) ?? "Tarjeta"} · vence ${shortDate(line.cashDate)}`} onClose={onClose}>
-      <ul class="list" style={{ maxHeight: "34vh", overflowY: "auto" }}>
+      {/* the fade says there is more; the bottom padding keeps the last row clear of it */}
+      <ul class="list" style={{ maxHeight: "34vh", overflowY: "auto", paddingBottom: 20, maskImage: "linear-gradient(#000 calc(100% - 20px), transparent)", WebkitMaskImage: "linear-gradient(#000 calc(100% - 20px), transparent)" }}>
         {line.rows.map((r, i) => (
           <li key={r.id ?? `v${i}`} style={{ display: "flex", gap: 8, padding: "8px 0", alignItems: "baseline" }}>
             <span class="grow">
@@ -56,7 +57,7 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
                 {r.seriesKind === "cuotas" && <span class="badge">cuota {r.seriesIndex}/{r.seriesTotal}</span>}
               </span>
             </span>
-            <span class="money">{r.virtual && <span aria-label="estimado">≈ </span>}{formatMoney(r.kind === "ingreso" ? r.amountCents : -r.amountCents)}</span>
+            <span class={r.virtual ? "money est" : "money"}>{r.virtual && <span aria-label="estimado">≈ </span>}{formatMoney(r.kind === "ingreso" ? r.amountCents : -r.amountCents)}</span>
           </li>
         ))}
       </ul>

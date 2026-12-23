@@ -1,4 +1,4 @@
-// Cobertura: "te alcanza hasta" with planned income (scenario A, month by month) and without any income (scenario B).
+// Cobertura: "te alcanza" with planned income (scenario A, month by month) and without any income (scenario B).
 import { useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Runway } from "../api";
@@ -11,6 +11,8 @@ const long = (m: string) => `${MONTHS_LONG[Number(m.slice(5, 7)) - 1]} ${m.slice
 const day = (d: string) => `${Number(d.slice(8))} de ${long(d)}`;
 const oneDec = (n: number) => n.toLocaleString("es-AR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
+/** The label that goes with runsOutText: "hasta" a month, "para" a number of months. */
+export const runsOutLabel = (r: Runway) => (r.runsOutMonth ? "Te alcanza hasta" : "Te alcanza para");
 /** Scenario A as words: the month the money runs out, or that it lasts the whole horizon. */
 export const runsOutText = (r: Runway) => (r.runsOutMonth ? long(r.runsOutMonth) : `más de ${r.months.length} meses`);
 /** Scenario B as words. */
@@ -43,11 +45,11 @@ export function Cobertura() {
       {r && (
         <>
           <section style={{ marginTop: 18 }}>
-            <span class="eyebrow">Te alcanza hasta</span>
+            <span class="eyebrow">{runsOutLabel(r)}</span>
             <strong class={`figure ${r.runsOutMonth ? "neg" : ""}`}>{runsOutText(r)}</strong>
             <p class="muted" style={{ margin: "4px 0 0" }}>Con lo que cobrás y tu gasto esencial.</p>
             <Explain>
-              Arranca del Disponible de hoy (<span class="num">{formatMoney(r.disponibleCents)}</span>), suma cada mes los ingresos previstos
+              Arranca de tu Disponible hoy (<span class="num">{formatMoney(r.disponibleCents, "ARS", true)}</span>), suma cada mes los ingresos previstos
               {r.inflationAdjust === "ingresos" || r.inflationAdjust === "ambos" ? " (ajustados por inflación, según Ajustes)" : ""} y resta tu nivel de gasto
               esencial y las cuotas de tarjeta ya comprometidas de compras no esenciales. Las cuotas de esenciales ya están dentro del nivel. Se cuenta por mes:
               el mes actual pesa entero.
@@ -59,14 +61,14 @@ export function Cobertura() {
             <strong class="figure">{coverageText(r)}</strong>
             <p class="muted" style={{ margin: "8px 0 0" }}>
               {r.coverageMonths === null
-                ? "No tenés gastos esenciales en los últimos meses cerrados, así que el Disponible no se consume."
+                ? "No tenés gastos esenciales en los últimos meses cerrados, así que tu Disponible hoy no se consume."
                 : <>Te cubre hasta el <strong>{day(r.coverageDate!)}</strong>, sin ingresos ni cuotas.</>}
             </p>
           </section>
 
           <section class="card">
             <h2>Nivel esencial</h2>
-            <strong class="figure">{formatMoney(r.levelCents)}<span class="sub" style={{ display: "inline" }}> / mes</span></strong>
+            <strong class="figure">{formatMoney(r.levelCents, "ARS", true)}<span class="sub" style={{ display: "inline" }}> / mes</span></strong>
             <Explain title="¿De dónde sale?">
               Promedio de lo pagado en grupos esenciales en {r.closedMonths.map(long).join(", ")}, por fecha de pago (las compras con tarjeta cuentan en su grupo, el mes
               en que vence el resumen) y por el total pagado.

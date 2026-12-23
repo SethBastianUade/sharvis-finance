@@ -121,7 +121,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
         {!accountId && <label>
           <span class="sr-only">Cuenta</span>
           <select class="input" value={f.accountId} onChange={(e) => set({ accountId: e.currentTarget.value })}>
-            <option value="">Cuentas: todas</option>
+            <option value="">Cuenta: todas</option>
             {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </label>}
@@ -129,15 +129,15 @@ export function Movimientos({ accountId }: { accountId?: string }) {
 
       {rows && listed ? (
         <div class="totals">
-          {!isCard && <div><span class="muted">Ingresos listados <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month))}</strong></div>}
-          <div><span class="muted">Gastos listados (tu parte) <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(spent, f.month))}</strong></div>
+          {!isCard && <div><span class="muted">Ingresos listados <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(income, f.month), "ARS", true)}</strong></div>}
+          <div><span class="muted">Gastos listados (tu parte) <RealTag month={f.month} /></span><strong>{formatMoney(v.c(spent, f.month), "ARS", true)}</strong></div>
         </div>
       ) : rows && sum ? (
         <>
           <div class="totals">
-            <div><span class="muted">{isCard ? "Consumiste en la tarjeta" : "Consumiste"} <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(sum.consumisteCents, f.month))}</strong></div>
-            <div><span class="muted">Pagás <RealTag month={f.month} /></span><strong class="neg">{formatMoney(v.c(sum.gastosMyShareCents, f.month))}</strong></div>
-            {!isCard && <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(sum.ingresosCents, f.month))}</strong></div>}
+            <div><span class="muted">{isCard ? "Consumiste en la tarjeta" : "Consumiste"} <RealTag month={f.month} /></span><strong>{formatMoney(v.c(sum.consumisteCents, f.month), "ARS", true)}</strong></div>
+            <div><span class="muted">Pagás <RealTag month={f.month} /></span><strong>{formatMoney(v.c(sum.gastosMyShareCents, f.month), "ARS", true)}</strong></div>
+            {!isCard && <div><span class="muted">Ingresos <RealTag month={f.month} /></span><strong class="pos">{formatMoney(v.c(sum.ingresosCents, f.month), "ARS", true)}</strong></div>}
           </div>
           <SpendHelp />
         </>
@@ -167,9 +167,9 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                       <span class="sub">{accountId ? "" : `${first.accountName} · `}{first.seriesTotal} cuotas{first.note ? ` · ${first.note}` : ""}</span>
                     </span>
                     <span class="money">
-                      <span class="neg" style={{ display: "block" }}>{formatMoney(shown(-it.amountCents, first.currency), first.currency)}</span>
-                      {it.myShareCents !== it.amountCents && <span class="badge">tu parte {formatMoney(shown(it.myShareCents, first.currency), first.currency)}</span>}
-                      <span class="badge">{expanded ? "ocultar ▴" : "ver cuotas ▾"}</span>
+                      <span style={{ display: "block" }}>{formatMoney(shown(-it.amountCents, first.currency), first.currency, true)}</span>
+                      {it.myShareCents !== it.amountCents && <span class="badge">tu parte {formatMoney(shown(it.myShareCents, first.currency), first.currency, true)}</span>}
+                      <span class="badge tap">{expanded ? "ocultar ▴" : "ver cuotas ▾"}</span>
                     </span>
                   </button>
                   {expanded && (
@@ -182,7 +182,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                               <span class="sub">vence {dayLabel(m.cashDate)}</span>
                             </span>
                             <span class="money">
-                              <span class="neg" style={{ display: "block" }}>{formatMoney(shown(-m.amountCents, m.currency), m.currency)}</span>
+                              <span style={{ display: "block" }}>{formatMoney(shown(-m.amountCents, m.currency), m.currency)}</span>
                               {m.status === "previsto" && <span class="badge gray">por pagar</span>}
                             </span>
                           </button>
@@ -213,7 +213,7 @@ function MovementRow({ m, inAccount, shown }: { m: Movement; inAccount: boolean;
           {sub && <span class="sub">{sub}</span>}
         </span>
         <span class="money">
-          <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
+          <span class={v > 0 ? "pos" : ""} style={{ display: "block" }}>
             {v > 0 ? "+ " : ""}{formatMoney(shown(m.kind === "transfer" ? m.amountCents : v, m.currency), m.currency)}
           </span>
           {m.origAmountCents && <span class="badge">{formatMoney(m.origAmountCents, "USD")}</span>}

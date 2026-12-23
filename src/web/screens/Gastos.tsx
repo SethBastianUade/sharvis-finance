@@ -14,7 +14,9 @@ import { LoadError } from "../components/LoadError";
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
 const pct = (bp: number) => `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`;
-const share = (part: number, total: number) => `${total > 0 ? Math.round((part / total) * 100) : 0}%`;
+/** A figure's variation against the month before `month`. */
+const change = (bp: number | null, month: string) => (bp === null ? "sin mes anterior" : `${pct(bp)} vs. ${long(addMonth(month, -1))}`);
+export const share = (part: number, total: number) => `${total > 0 ? Math.round((part / total) * 100) : 0}%`;
 
 export function Gastos() {
   const [month, setMonth] = useState(new URLSearchParams(location.search).get("month"));
@@ -65,22 +67,20 @@ export function Gastos() {
         <>
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Consumiste en {long(s.month)} <RealTag month={s.month} /></span>
-            <strong class="figure">{formatMoney(t.consumisteCents)}</strong>
+            <strong class="figure">{formatMoney(t.consumisteCents, "ARS", true)}</strong>
+            <span class="change">{change(k.consumoChangeBp, s.month)}</span>
             <div class="totals">
               <div>
                 <span class="sub">Pagás en {long(s.month)}</span>
-                <strong>{formatMoney(t.gastosMyShareCents)}</strong>
-              </div>
-              <div>
-                <span class="sub">Vs. {long(addMonth(s.month, -1))}</span>
-                <strong class={k.consumoChangeBp !== null && k.consumoChangeBp > 0 ? "neg" : "pos"}>{k.consumoChangeBp === null ? "—" : pct(k.consumoChangeBp)}</strong>
+                <strong>{formatMoney(t.gastosMyShareCents, "ARS", true)}</strong>
+                <span class="change">{change(k.gastoChangeBp, s.month)}</span>
               </div>
             </div>
             <SpendHelp />
             {k.consumoRealChangeBp !== null && (
               <Explain title="Descontando la inflación">
                 Con la inflación del mes{k.cpi ? ` (${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? ", esperada" : ""})` : ""} consumiste{" "}
-                <strong class={k.consumoRealChangeBp > 0 ? "neg" : "pos"}>{(Math.abs(k.consumoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.consumoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
+                <strong>{(Math.abs(k.consumoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.consumoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
                 que el mes anterior.
               </Explain>
             )}
@@ -108,20 +108,19 @@ function Block({ title, groups, total, month, open, setOpen }: {
     <section class="card">
       <div class="day-head">
         <h2>{title}</h2>
-        <span class="money">{formatMoney(sum)} <span class="sub" style={{ display: "inline" }}>· {share(sum, total)}</span></span>
+        <span class="money">{formatMoney(sum, "ARS", true)} <span class="sub" style={{ display: "inline" }}>· {share(sum, total)}</span></span>
       </div>
       <ul class="list">
         {groups.map((g) => (
           <li key={g.groupId}>
-            <button class="item" aria-expanded={open === g.groupId} onClick={() => setOpen(open === g.groupId ? null : g.groupId)}>
+            <button class="item bar-row" aria-expanded={open === g.groupId} onClick={() => setOpen(open === g.groupId ? null : g.groupId)}>
               <span class="grow">
                 <span class="title">{g.name}</span>
-                <span class="bar" aria-hidden="true" style={{ display: "block", marginTop: 6 }}><span style={{ width: share(g.myShareCents, total) }} /></span>
               </span>
               <span class="money">
-                <span style={{ display: "block" }}>{formatMoney(g.myShareCents)}</span>
-                <span class="sub">{share(g.myShareCents, total)}</span>
+                {formatMoney(g.myShareCents, "ARS", true)} <span class="sub pct">{share(g.myShareCents, total)}</span>
               </span>
+              <span class="bar" aria-hidden="true"><span style={{ width: share(g.myShareCents, total) }} /></span>
             </button>
             {open === g.groupId && <GroupRows groupId={g.groupId} month={month} />}
           </li>
@@ -138,7 +137,7 @@ function GroupRows({ groupId, month }: { groupId: number; month: string }) {
   const [error, setError] = useState("");
   useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
   if (error) return <LoadError msg={error} />;
-  if (!rows) return <Loading><SkList n={2} style={{ borderTop: 0 }} /></Loading>;
+  if (!rows) return <Loading><SkList n={2} variant="sublist" /></Loading>;
   if (rows.length === 0) return <p class="muted">Sin movimientos cargados (puede ser un gasto mensual todavía no confirmado).</p>;
   // Converted as differences of the running total, so rounding never makes the rows miss the group's total.
   let sum = 0;

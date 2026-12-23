@@ -277,7 +277,7 @@ export const summaryRoutes = new Hono<AppEnv>()
       inflationAdjust: ctx.inflationAdjust,
     });
   })
-  // "Te alcanza hasta": Disponible today against planned ingresos, the essential level (last 3 closed months) and
+  // "Te alcanza": Disponible today against planned ingresos, the essential level (last 3 closed months) and
   // non-essential card installments, 24 months ahead; plus how long Disponible lasts with no income.
   .get("/runway", async (c) => {
     const today = todayAR(), first = today.slice(0, 7);

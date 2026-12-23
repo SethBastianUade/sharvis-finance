@@ -13,7 +13,7 @@ import { NewAccountSheet } from "../components/NewAccount";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
-const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
+const BUCKETS = [["disponible", "Disponible hoy"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
 const KIND: Record<string, string> = { banco: "Banco", billetera: "Billetera", efectivo: "Efectivo", broker: "Broker", prestamos: "Préstamos" };
 
 type Acct = Balances["accounts"][number];
@@ -44,14 +44,14 @@ export function Cuentas() {
         {error && <LoadError msg={error} />}
         {!b && !error && (
           <Loading>
-            <section style={{ marginTop: 18 }}><SkFigure /><SkList n={2} style={{ marginTop: 16 }} /></section>
+            <section style={{ marginTop: 18 }}><SkFigure /><SkList n={2} variant="panel" style={{ marginTop: 16 }} /></section>
           </Loading>
         )}
         {b && (list.length > 0 ? (
           <section style={{ marginTop: 18 }}>
-            <span class="eyebrow">Total {label.toLowerCase()}</span>
-            <strong class="figure">{formatMoney(b.buckets[key])}</strong>
-            <ul class="list" style={{ marginTop: 16 }}>{list.map((a) => <AccountRow key={a.id} a={a} />)}</ul>
+            <span class="eyebrow">{key === "disponible" ? label : `Total ${label.toLowerCase()}`}</span>
+            <strong class="figure">{formatMoney(b.buckets[key], "ARS", true)}</strong>
+            <ul class="list panel" style={{ marginTop: 16 }}>{list.map((a) => <AccountRow key={a.id} a={a} />)}</ul>
           </section>
         ) : (
           <section class="empty" style={{ marginTop: 24 }}>
@@ -87,13 +87,13 @@ export function Cuentas() {
       {b && (
         <>
           <section style={{ marginTop: 18 }}>
-            <span class="eyebrow">Total disponible</span>
+            <span class="eyebrow">Disponible hoy</span>
             <strong class={`figure ${b.totalDisponibleCents < 0 ? "neg" : ""}`}>{formatMoney(b.totalDisponibleCents, "ARS", true)}</strong>
             <div class="totals">
               <div><span class="sub">Tarjetas a pagar</span><strong class="debt">{formatMoney(b.cardsPendingCents, "ARS", true)}</strong></div>
-              <div><span class="sub">Te queda después</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : "pos"}>{formatMoney(b.availableAfterCardsCents, "ARS", true)}</strong></div>
+              <div><span class="sub">Te queda tras las tarjetas</span><strong class={b.availableAfterCardsCents < 0 ? "neg" : undefined}>{formatMoney(b.availableAfterCardsCents, "ARS", true)}</strong></div>
             </div>
-            <Explain title="¿Cómo se pagan las tarjetas?">Con la plata del total: al pagar un resumen elegís de qué cuenta sale. "Te queda después" es el total menos lo que debés de tarjetas.</Explain>
+            <Explain title="¿Cómo se pagan las tarjetas?">Con la plata del total: al pagar un resumen elegís de qué cuenta sale. "Te queda tras las tarjetas" es lo disponible hoy menos lo que debés de tarjetas.</Explain>
           </section>
 
           {/* A new user has only the template's Efectivo: offer adding accounts right here, not in Ajustes. */}
@@ -111,8 +111,9 @@ export function Cuentas() {
             return (
               <section class="card" key={key}>
                 <div class="day-head">
-                  <h2>{label}</h2>
-                  <span class="money">{formatMoney(b.buckets[key], "ARS", true)}</span>
+                  {/* its total is the figure above, under the same name */}
+                  <h2>{key === "disponible" ? "Bancos y billeteras" : label}</h2>
+                  {key !== "disponible" && <span class="money">{formatMoney(b.buckets[key], "ARS", true)}</span>}
                 </div>
                 {key === "invertido" && <a href="/inversiones" class="link" style={{ display: "inline-flex", alignItems: "center", paddingLeft: 0 }}>Ver inversiones →</a>}
                 <ul class="list">
@@ -135,8 +136,8 @@ export function Cuentas() {
                           {c.nextDueDate ? (
                             // The oldest unpaid statement: past its due date it is overdue, not "vence".
                             c.nextDueDate < todayAR()
-                              ? <><span class="neg">vencido {shortDate(c.nextDueDate)}</span> · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></>
-                              : <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents, "ARS", true)}</span></>
+                              ? <><span class="neg">vencido {shortDate(c.nextDueDate)}</span> · <span class="num">{formatMoney(c.nextDueCents)}</span></>
+                              : <>vence {shortDate(c.nextDueDate)} · <span class="num">{formatMoney(c.nextDueCents)}</span></>
                           ) : "sin vencimientos"}
                         </span>
                       </span>
@@ -170,7 +171,7 @@ function AccountRow({ a }: { a: Acct }) {
           <span class="title">{a.name}</span>
           {sub && <span class="sub">{sub}</span>}
         </span>
-        <span class={`money ${cents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(cents, currency, true)}</span>
+        <span class={`money ${cents < 0 ? "neg" : ""}`}>{formatMoney(cents, currency, true)}</span>
       </button>
     </li>
   );

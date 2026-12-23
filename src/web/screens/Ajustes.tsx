@@ -46,91 +46,93 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
       <h1>Ajustes</h1>
       {error && <p class="error" role="alert">{error}</p>}
 
-      <Section title="Cuentas y tarjetas" status={loaded ? String(accounts.length) : undefined} open={!!preBucket} onAdd={() => setOpen("account:new")}>
-        {open === "account:new" && (
-          <AccountForm
-            accounts={accounts}
-            preset={preBucket ? { bucket: preBucket, kind: preBucket === "invertido" ? "broker" : preBucket === "prestado" ? "prestamos" : "banco" } : undefined}
-            onCancel={() => setOpen(null)}
-            onSave={async (b) => {
-              await save("/accounts", undefined, b);
-              if (preBucket) navigate(`/cuentas?bucket=${preBucket}`);
-            }}
-          />
-        )}
-        <ul class="list">
-          {accounts.map((a) =>
-            open === `account:${a.id}` ? (
-              <li key={a.id}><AccountForm value={a} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/accounts", a.id, b)} /></li>
-            ) : (
-              <li key={a.id}>
-                <button class="item" onClick={() => setOpen(`account:${a.id}`)}>
-                  <span class="grow">
-                    <span class="title">{a.name}</span>
-                    <span class="sub">
-                      {label(ACCOUNT_KINDS, a.kind)} · {a.currency}
-                      {a.kind === "tarjeta" ? ` · ${closingText(a)}, vence ${a.dueOffsetDays} días después` : ` · ${label(BUCKETS, a.bucket)}`}
+      <div class="panel settings-group">
+        <Section title="Cuentas y tarjetas" status={loaded ? String(accounts.length) : undefined} open={!!preBucket} onAdd={() => setOpen("account:new")}>
+          {open === "account:new" && (
+            <AccountForm
+              accounts={accounts}
+              preset={preBucket ? { bucket: preBucket, kind: preBucket === "invertido" ? "broker" : preBucket === "prestado" ? "prestamos" : "banco" } : undefined}
+              onCancel={() => setOpen(null)}
+              onSave={async (b) => {
+                await save("/accounts", undefined, b);
+                if (preBucket) navigate(`/cuentas?bucket=${preBucket}`);
+              }}
+            />
+          )}
+          <ul class="list">
+            {accounts.map((a) =>
+              open === `account:${a.id}` ? (
+                <li key={a.id}><AccountForm value={a} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/accounts", a.id, b)} /></li>
+              ) : (
+                <li key={a.id}>
+                  <button class="item" onClick={() => setOpen(`account:${a.id}`)}>
+                    <span class="grow">
+                      <span class="title">{a.name}</span>
+                      <span class="sub">
+                        {label(ACCOUNT_KINDS, a.kind)} · {a.currency}
+                        {a.kind === "tarjeta" ? ` · ${closingText(a)}, vence ${a.dueOffsetDays} días después` : ` · ${label(BUCKETS, a.bucket)}`}
+                      </span>
                     </span>
-                  </span>
-                  {!a.active && <span class="badge gray">inactiva</span>}
-                </button>
-                {a.kind === "tarjeta" && a.active && <CardStatements card={a} />}
-              </li>
-            ),
-          )}
-        </ul>
-        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
-      </Section>
+                    {!a.active && <span class="badge">inactiva</span>}
+                  </button>
+                  {a.kind === "tarjeta" && a.active && <CardStatements card={a} />}
+                </li>
+              ),
+            )}
+          </ul>
+          {!loaded && !error && <Loading><SkList n={3} /></Loading>}
+        </Section>
 
-      <Section title="Grupos" status={loaded ? String(groups.length) : undefined} onAdd={() => setOpen("group:new")}>
-        <p class="muted" style={{ margin: "0 0 4px" }}>Agrupan conceptos para ver en qué gastás.</p>
-        {open === "group:new" && <GroupForm onCancel={() => setOpen(null)} onSave={(b) => save("/groups", undefined, b)} />}
-        <ul class="list">
-          {groups.map((g) =>
-            open === `group:${g.id}` ? (
-              <li key={g.id}><GroupForm value={g} onCancel={() => setOpen(null)} onSave={(b) => save("/groups", g.id, b)} /></li>
-            ) : (
-              <li key={g.id}>
-                <button class="item" onClick={() => setOpen(`group:${g.id}`)}>
-                  <span class="grow"><span class="title">{g.name}</span></span>
-                  {g.essential && <span class="badge">esencial</span>}
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
-      </Section>
+        <Section title="Grupos" status={loaded ? String(groups.length) : undefined} onAdd={() => setOpen("group:new")}>
+          <p class="muted" style={{ margin: "0 0 4px" }}>Agrupan conceptos para ver en qué gastás.</p>
+          {open === "group:new" && <GroupForm onCancel={() => setOpen(null)} onSave={(b) => save("/groups", undefined, b)} />}
+          <ul class="list">
+            {groups.map((g) =>
+              open === `group:${g.id}` ? (
+                <li key={g.id}><GroupForm value={g} onCancel={() => setOpen(null)} onSave={(b) => save("/groups", g.id, b)} /></li>
+              ) : (
+                <li key={g.id}>
+                  <button class="item" onClick={() => setOpen(`group:${g.id}`)}>
+                    <span class="grow"><span class="title">{g.name}</span></span>
+                    {g.essential && <span class="badge">esencial</span>}
+                  </button>
+                </li>
+              ),
+            )}
+          </ul>
+          {!loaded && !error && <Loading><SkList n={3} /></Loading>}
+        </Section>
 
-      <Section title="Conceptos" status={loaded ? String(concepts.length) : undefined} onAdd={() => setOpen("concept:new")}>
-        {open === "concept:new" && <ConceptForm groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", undefined, b)} />}
-        <ul class="list">
-          {concepts.map((c) =>
-            open === `concept:${c.id}` ? (
-              <li key={c.id}><ConceptForm value={c} groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", c.id, b)} /></li>
-            ) : (
-              <li key={c.id}>
-                <button class="item" onClick={() => setOpen(`concept:${c.id}`)}>
-                  <span class="grow">
-                    <span class="title">{c.name}</span>
-                    <span class="sub">
-                      {groups.find((g) => g.id === c.groupId)?.name} · {label(CONCEPT_KINDS, c.kind).split(" ")[0]}
-                      {c.appliesNextMonth && " · cuenta el mes siguiente"}
-                      {c.accountIds.length > 0 && ` · solo ${c.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(", ")}`}
+        <Section title="Conceptos" status={loaded ? String(concepts.length) : undefined} onAdd={() => setOpen("concept:new")}>
+          {open === "concept:new" && <ConceptForm groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", undefined, b)} />}
+          <ul class="list">
+            {concepts.map((c) =>
+              open === `concept:${c.id}` ? (
+                <li key={c.id}><ConceptForm value={c} groups={groups} accounts={accounts} onCancel={() => setOpen(null)} onSave={(b) => save("/concepts", c.id, b)} /></li>
+              ) : (
+                <li key={c.id}>
+                  <button class="item" onClick={() => setOpen(`concept:${c.id}`)}>
+                    <span class="grow">
+                      <span class="title">{c.name}</span>
+                      <span class="sub">
+                        {groups.find((g) => g.id === c.groupId)?.name} · {label(CONCEPT_KINDS, c.kind).split(" ")[0]}
+                        {c.appliesNextMonth && " · cuenta el mes siguiente"}
+                        {c.accountIds.length > 0 && ` · solo ${c.accountIds.map((id) => accounts.find((a) => a.id === id)?.name).filter(Boolean).join(", ")}`}
+                      </span>
                     </span>
-                  </span>
-                  {!c.active && <span class="badge gray">inactivo</span>}
-                </button>
-              </li>
-            ),
-          )}
-        </ul>
-        {!loaded && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
-      </Section>
+                    {!c.active && <span class="badge">inactivo</span>}
+                  </button>
+                </li>
+              ),
+            )}
+          </ul>
+          {!loaded && !error && <Loading><SkList n={3} /></Loading>}
+        </Section>
 
-      <Inflation />
+        <Inflation />
 
-      <AccountSection email={email} onLogout={onLogout} />
+        <AccountSection email={email} onLogout={onLogout} />
+      </div>
     </main>
   );
 }
@@ -146,7 +148,7 @@ function AccountSection({ email, onLogout }: { email: string; onLogout: () => vo
   return (
     <Section title="Cuenta">
       <p class="muted" style={{ margin: "0 0 12px", overflowWrap: "anywhere" }}>Ingresaste como <strong style={{ fontFamily: "var(--font-num)" }}>{email}</strong></p>
-      {done && <p class="pos" role="status">Contraseña cambiada. Cerramos la sesión en tus otros dispositivos.</p>}
+      {done && <p role="status">Contraseña cambiada. Cerramos la sesión en tus otros dispositivos.</p>}
       <div class="row">
         <button class="btn secondary" onClick={() => (setDone(false), setOpen(true))}>Cambiar contraseña</button>
         <button class="btn danger" onClick={logout}>Cerrar sesión</button>
@@ -235,7 +237,7 @@ function FormShell({ onSave, onCancel, children }: { onSave: () => Promise<void>
     }
   }
   return (
-    <form class="card" style={{ margin: "8px 0", padding: "4px 0 14px", background: "transparent" }} onSubmit={submit}>
+    <form style={{ margin: "8px 0", padding: "4px 0 14px" }} onSubmit={submit}>
       {children}
       {error && <p class="error" role="alert">{error}</p>}
       <div class="row" style={{ marginTop: 14 }}>
@@ -397,7 +399,7 @@ function CardStatements({ card }: { card: Account }) {
     <details style={{ margin: "0 0 10px 12px" }} onToggle={(e) => (e.currentTarget as HTMLDetailsElement).open && !rows && load()}>
       <summary class="sub">Próximos resúmenes</summary>
       {error && <p class="error" role="alert">{error}</p>}
-      {!rows && !error && <Loading><SkList n={3} style={{ borderTop: 0 }} /></Loading>}
+      {!rows && !error && <Loading><SkList n={3} /></Loading>}
       {rows?.map((r) => <StatementRow key={`${r.month}${r.closingDate}${r.dueDate}`} row={r} onSave={(b) => run(r.month, { method: "PUT", body: b })} onReset={() => run(r.month, { method: "DELETE" })} />)}
     </details>
   );
@@ -459,7 +461,7 @@ function Inflation() {
 
   return (
     <Section title="Inflación" status={ADJUST.find((o) => o.value === adjust)?.status} open={new URLSearchParams(location.search).get("seccion") === "inflacion"} onAdd={() => setAdding(true)}>
-      <div class="card" style={{ marginTop: 0 }}>
+      <div>
         <RealToggle />
         <AdjustPicker onMode={setAdjust} />
         <p class="muted">Fuente: {st?.source ?? "…"}. Última consulta: {checked}</p>

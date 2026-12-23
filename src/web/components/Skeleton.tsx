@@ -24,9 +24,9 @@ export function Loading({ children }: { children: ComponentChildren }) {
 const WIDTHS = ["58%", "44%", "66%", "50%", "38%", "62%"];
 
 /** Rows of a `.list`: title and subtitle on the left, an amount on the right. */
-export function SkList({ n = 4, style }: { n?: number; style?: Record<string, string | number> }) {
+export function SkList({ n = 4, style, variant }: { n?: number; style?: Record<string, string | number>; variant?: "panel" | "sublist" }) {
   return (
-    <ul class="list" style={style}>
+    <ul class={variant ? `list ${variant}` : "list"} style={style}>
       {Array.from({ length: n }, (_, i) => (
         <li key={i}>
           <div class="item">

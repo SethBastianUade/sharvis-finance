@@ -18,7 +18,6 @@
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
-    "@fontsource-variable/geist-mono": "5.3.1",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "preact": "11.3.0",

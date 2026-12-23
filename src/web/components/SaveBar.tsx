@@ -9,7 +9,7 @@ export function SaveBar({ error, busy, label, children }: { error: string; busy:
     <div class="savebar" onMouseDown={(ev) => ev.preventDefault()}>
       {error && <p class="error" role="alert">{error}</p>}
       {children}
-      {typing && <button type="button" class="btn secondary" aria-label="Cerrar teclado" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Listo</button>}
+      {typing && <button type="button" class="link" aria-label="Cerrar teclado" onClick={() => (document.activeElement as HTMLElement | null)?.blur()}>Listo</button>}
       <button class="btn grow" disabled={busy}>{busy ? "Guardando…" : label}</button>
     </div>
   );

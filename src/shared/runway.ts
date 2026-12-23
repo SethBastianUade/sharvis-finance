@@ -1,4 +1,4 @@
-// "Te alcanza hasta": how long Disponible lasts. Monthly granularity: every flow of a month counts at once, the
+// "Te alcanza": how long Disponible lasts. Monthly granularity: every flow of a month counts at once, the
 // current month whole (conservative: part of it is already spent and inside Disponible).
 import { addDays, addMonth, type IsoDate } from "./dates.ts";
 import type { SummaryRow } from "./summary.ts";

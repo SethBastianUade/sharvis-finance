@@ -5,24 +5,23 @@
 .ag-month-head {
   position: sticky; top: 0; z-index: 2;
   margin: 0 calc(-1 * var(--gutter)); padding: 10px var(--gutter) 9px;
-  background: color-mix(in srgb, var(--accent) 18%, var(--bg));
-  border-top: 2px solid var(--accent-2); border-bottom: 1px solid var(--line-strong);
+  background: var(--surface); border-bottom: 1px solid var(--line);
 }
-.ag-month-head h2 { margin: 0; font-family: var(--font-ui); font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink); }
+.ag-month-head h2 { margin: 0; font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; color: var(--ink); }
 .ag-month-sum {
-  display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 3px 0 0;
+  display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 3px 0 0;
   font-size: var(--fs-tiny); color: var(--label);
 }
 .ag-month-sum span { white-space: nowrap; }
-.ag-month-sum b { font-family: var(--font-num); font-variant-numeric: tabular-nums; font-weight: 500; color: var(--ink); }
+.ag-month-sum b { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--ink); }
 .ag-month-sum b.pos { color: var(--pos); }
 .ag-month-sum b.neg { color: var(--neg); }
 .ag-month .day:first-of-type { margin-top: 14px; }
 
 /* Day headings are h3 under the month h2; same look the h2 had (styles.css .day h2). */
 .day h3 {
-  margin: 0 0 2px; font-family: var(--font-num); font-variant-numeric: tabular-nums;
-  font-size: var(--fs-small); font-weight: 500; color: var(--muted); text-transform: lowercase; letter-spacing: 0;
+  margin: 0 0 6px; font-variant-numeric: tabular-nums;
+  font-size: var(--fs-small); font-weight: 500; color: var(--ink); text-transform: lowercase; letter-spacing: 0;
 }
 
 /* Semanas: the selected month as a prominent title between the arrows. */
@@ -33,7 +32,7 @@
 .ag-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .ag-range .btn { min-height: 44px; border-radius: 999px; padding: 0 16px; font-size: var(--fs-small); font-weight: 500; color: var(--accent-2); }
 .ag-range .link { min-height: 44px; padding: 0 4px; }
-/* Current month: days that already happened read quieter than what is still coming; today stands out. */
+/* Days that already happened read quieter than what is still coming; today stands out. */
 .day.done .title { color: var(--label); }
-.day.done h3 { color: var(--accent-2); }
-.day.today h3 { color: var(--ink); font-weight: 600; }
+.day.done h3, .ag-past .day h3 { color: var(--muted); }
+.day.today h3 { font-weight: 600; }

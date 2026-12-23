@@ -283,7 +283,7 @@ export function Cargar({ editId }: { editId: number | null }) {
     status === "previsto" && (kind === "ingreso" ? "Por cobrar" : "Por pagar"),
     note.trim() && "Nota",
   ].filter(Boolean);
-  const amountCls = kind === "gasto" ? "neg" : kind === "ingreso" ? "pos" : "";
+  const amountCls = kind === "ingreso" ? "pos" : "";
   const cur = account?.currency ?? "ARS";
   const filtered = conceptOpts.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, "es"));
 
@@ -340,11 +340,11 @@ export function Cargar({ editId }: { editId: number | null }) {
   return (
     <main class="screen entry" onInput={markTyped} onChange={markTyped}>
       <div class="top">
-        <button class="icon-btn" aria-label="Cerrar" onClick={close}>
+        <button class="icon-btn" style={{ marginLeft: -12 }} aria-label="Cerrar" onClick={close}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
         <h1 style={{ fontSize: "var(--fs-h2)" }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
-        <span style={{ width: 44 }} />
+        <span style={{ width: 44, marginRight: -12 }} />
       </div>
 
       {investing ? (
@@ -361,11 +361,11 @@ export function Cargar({ editId }: { editId: number | null }) {
         <div class="amount">
           <label for="importe" class="muted">
             {!e && kind === "gasto" && isCard ? "Total de la compra" : "Importe"}
-            {account ? ` (${account.currency})` : ""}
+            {account ? ` (${showUsd ? "USD" : account.currency})` : ""}
           </label>
           <div class="amount-row">
             <span class="cur">{showUsd || cur === "USD" ? "US$" : "$"}</span>
-            {/* mono digits are wide: past 9 characters the figure shrinks so a long amount still fits a phone */}
+            {/* past 9 characters the figure shrinks so a long amount still fits a phone */}
             <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
               <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => onAmountInput(x, amount, setAmount)} {...enterKey()} {...invalid("importe")} />
@@ -374,8 +374,8 @@ export function Cargar({ editId }: { editId: number | null }) {
           {errOf("importe")}
           {isCard && kind === "gasto" && (!e || e.origCurrency) && (
             <div class="seg" role="group" aria-label="Moneda del consumo" style={{ margin: "8px auto 0", width: "fit-content" }}>
-              <button type="button" aria-pressed={!showUsd} disabled={!!e} onClick={() => setUsd(false)}>ARS</button>
-              <button type="button" aria-pressed={showUsd} disabled={!!e} onClick={() => (setUsd(true), setInstallments(1))}>US$</button>
+              <button type="button" aria-pressed={!showUsd} disabled={!!e} style={{ padding: "0 14px" }} onClick={() => setUsd(false)}>ARS</button>
+              <button type="button" aria-pressed={showUsd} disabled={!!e} style={{ padding: "0 14px" }} onClick={() => (setUsd(true), setInstallments(1))}>US$</button>
             </div>
           )}
           {showUsd && (
@@ -485,7 +485,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           {!e && !(isCard && installments > 1) && (
             <div class="field">
               <span id="rep-l">Repetir</span>
-              <div class="seg" role="group" aria-labelledby="rep-l">
+              <div class="seg fit" role="group" aria-labelledby="rep-l">
                 <button type="button" aria-pressed={repeat === "none"} onClick={() => setRepeat("none")}>No</button>
                 <button type="button" aria-pressed={repeat === "monthly"} onClick={() => setRepeat("monthly")}>Todos los meses</button>
                 <button type="button" aria-pressed={repeat === "months"} onClick={() => setRepeat("months")}>Durante…</button>
@@ -512,9 +512,9 @@ export function Cargar({ editId }: { editId: number | null }) {
           </label>
 
           {!e && (kind === "ajuste" ? (
-            <button type="button" class="link" onClick={() => chooseKind("gasto")}>Volver a gasto, ingreso o mover plata</button>
+            <button type="button" class="link" style={{ paddingLeft: 0 }} onClick={() => chooseKind("gasto")}>Volver a gasto, ingreso o mover plata</button>
           ) : (
-            <button type="button" class="link" onClick={() => chooseKind("ajuste")}>Ajustar el saldo de una cuenta</button>
+            <button type="button" class="link" style={{ paddingLeft: 0 }} onClick={() => chooseKind("ajuste")}>Ajustar el saldo de una cuenta</button>
           ))}
         </details>
 

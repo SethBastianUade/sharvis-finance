@@ -1,5 +1,5 @@
-// Agenda: Vencimientos (what is overdue or coming, with the running Disponible) and Semana a semana (Entra / Sale /
-// Queda in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
+// Agenda: Vencimientos (what is overdue or coming, with the running Saldo) and Semana a semana (Entra / Sale /
+// Saldo in four blocks). Pending items are confirmed or skipped from a sheet; a card statement is one line.
 import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
 import { MonthNav } from "../components/MonthNav";
@@ -18,6 +18,9 @@ import { LoadError } from "../components/LoadError";
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTH_NAMES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const monthName = (ym: string) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+/** Balances and sums go in whole pesos; single rows keep their cents. */
+const wholeMoney = (c: number) => formatMoney(c, "ARS", true);
+const lastDay = (ym: string) => shortDate(monthRange(ym).to);
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
 const dayLabel = (iso: string, today: string) =>
   iso === today ? "Hoy" : new Date(`${iso}T12:00:00`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
@@ -112,7 +115,7 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
         <span class="sub">{sub}</span>
       </span>
       <span class="money">
-        <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
+        <span class={line.overdue ? "neg" : v > 0 ? "pos" : statement ? (line.pending ? "debt" : "") : r.virtual ? "est" : ""} style={{ display: "block" }}>
           {/* A paid statement no longer affects the balance (effect 0): show its total, not the first purchase. */}
           {line.type === "movement" && r.virtual && <span aria-label="estimado">≈ </span>}
           {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? (statement ? line.totalCents ?? r.amountCents : r.amountCents) : v)}
@@ -211,9 +214,9 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
           <header class="ag-month-head">
             <h2 id={`p-${h.month}`}>{monthName(h.month)}</h2>
             <p class="ag-month-sum">
-              <span>Entró <b class="pos">{formatMoney(h.inCents)}</b></span>
-              <span>Salió <b>{formatMoney(h.outCents)}</b></span>
-              <span>Quedó al cierre <b class={h.endCents < 0 ? "neg" : undefined}>{formatMoney(h.endCents)}</b></span>
+              <span>Entró <b class="pos">{wholeMoney(h.inCents)}</b></span>
+              <span>Salió <b>{wholeMoney(h.outCents)}</b></span>
+              <span>Saldo al {lastDay(h.month)} <b class={h.endCents < 0 ? "neg" : undefined}>{wholeMoney(h.endCents)}</b></span>
             </p>
           </header>
           {h.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos.</p>}
@@ -221,7 +224,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
             <section class="day" key={d.date}>
               <div class="day-head">
                 <h3>{dayLabel(d.date, t)}</h3>
-                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>Quedó {formatMoney(d.balanceCents)}</span>
+                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>Saldo {wholeMoney(d.balanceCents)}</span>
               </div>
               <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
             </section>
@@ -230,8 +233,8 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
       ))}
 
       <div class="totals">
-        <div><span class="muted">Disponible hoy</span><strong class={due.openingCents < 0 ? "neg" : undefined}>{formatMoney(due.openingCents)}</strong></div>
-        <div><span class="muted">Al {shortDate(due.until)}</span><strong class={due.endCents < 0 ? "neg" : undefined}>{formatMoney(due.endCents)}</strong></div>
+        <div><span class="muted">Disponible hoy</span><strong class={due.openingCents < 0 ? "neg" : undefined}>{wholeMoney(due.openingCents)}</strong></div>
+        <div><span class="muted">Saldo al {shortDate(due.until)}</span><strong class={due.endCents < 0 ? "neg" : undefined}>{wholeMoney(due.endCents)}</strong></div>
       </div>
       {due.firstNegative && (
         <p class="error" role="status" style={{ marginTop: 10 }}>
@@ -243,7 +246,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         <section class="day overdue" aria-labelledby="vencidos">
           <div class="day-head">
             <h2 id="vencidos">Vencido</h2>
-            <span class="neg">{formatMoney(due.pendienteCents)}</span>
+            <span class="money neg">{wholeMoney(due.pendienteCents)}</span>
           </div>
           <p class="muted" style={{ margin: "0 0 6px" }}>Todavía no están en tu saldo. Confirmá o reprogramá cada uno.</p>
           <Lines lines={due.overdue} today={t} names={names} onOpen={onOpen} />
@@ -254,9 +257,9 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
         <header class="ag-month-head">
           <h2 id={`m-${cur}`}>{monthName(cur!)}</h2>
           <p class="ag-month-sum">
-            <span>Entra <b class="pos">{formatMoney(month.inCents)}</b></span>
-            <span>Sale <b>{formatMoney(month.outCents)}</b></span>
-            <span>Queda al cierre <b class={month.endCents < 0 ? "neg" : undefined}>{formatMoney(month.endCents)}</b></span>
+            <span>Entra <b class="pos">{wholeMoney(month.inCents)}</b></span>
+            <span>Sale <b>{wholeMoney(month.outCents)}</b></span>
+            <span>Saldo al {lastDay(cur!)} <b class={month.endCents < 0 ? "neg" : undefined}>{wholeMoney(month.endCents)}</b></span>
           </p>
         </header>
         {month.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos este mes.</p>}
@@ -265,7 +268,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
             <div class="day-head">
               <h3>{d.done && <span aria-hidden="true">✓ </span>}{dayLabel(d.date, t)}</h3>
               <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
-                {d.done ? "Quedó" : "Queda"} {formatMoney(d.balanceCents)}
+                Saldo {wholeMoney(d.balanceCents)}
                 {d.date === due.firstNegative && <span class="badge red">negativo</span>}
               </span>
             </div>
@@ -279,9 +282,9 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
           <header class="ag-month-head">
             <h2 id={`m-${m.ym}`}>{monthName(m.ym)}</h2>
             <p class="ag-month-sum">
-              <span>Entra <b class="pos">{formatMoney(m.inCents)}</b></span>
-              <span>Sale <b>{formatMoney(m.outCents)}</b></span>
-              <span>Queda al cierre <b class={m.endCents < 0 ? "neg" : undefined}>{formatMoney(m.endCents)}</b></span>
+              <span>Entra <b class="pos">{wholeMoney(m.inCents)}</b></span>
+              <span>Sale <b>{wholeMoney(m.outCents)}</b></span>
+              <span>Saldo al {lastDay(m.ym)} <b class={m.endCents < 0 ? "neg" : undefined}>{wholeMoney(m.endCents)}</b></span>
             </p>
           </header>
           {m.days.map((d) => (
@@ -289,7 +292,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
               <div class="day-head">
                 <h3>{dayLabel(d.date, t)}</h3>
                 <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
-                  Queda {formatMoney(d.balanceCents)}
+                  Saldo {wholeMoney(d.balanceCents)}
                   {d.date === due.firstNegative && <span class="badge red">negativo</span>}
                 </span>
               </div>
@@ -358,7 +361,7 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
   return (
     <>
       <MonthNav month={cur} onChange={setMonth} />
-      <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{formatMoney(w.openingCents)}</strong></>}</p>
+      <p class="muted ag-week-open">{w && <>Arrancás el mes con <strong style={{ whiteSpace: "nowrap" }}>{wholeMoney(w.openingCents)}</strong></>}</p>
       {error && <LoadError msg={error} />}
       {!w && !error && (
         <Loading>
@@ -374,11 +377,11 @@ function Semanas({ names, onOpen }: { names: Names; onOpen: OnOpen }) {
         <section class="card" key={b.from} aria-label={`Del ${shortDate(b.from)} al ${shortDate(b.to)}`}>
           <h3 class="ag-wk">{Number(b.from.slice(8))} al {shortDate(b.to)}</h3>
           <div class="week">
-            <div><span class="sub">Entra</span><strong class="pos">{formatMoney(b.inCents)}</strong></div>
-            <div><span class="sub">Sale</span><strong>{formatMoney(b.outCents)}</strong></div>
-            <div><span class="sub">Queda</span><strong class={b.endCents < 0 ? "neg" : undefined}>{formatMoney(b.endCents)}</strong></div>
+            <div><span class="sub">Entra</span><strong class="pos">{wholeMoney(b.inCents)}</strong></div>
+            <div><span class="sub">Sale</span><strong>{wholeMoney(b.outCents)}</strong></div>
+            <div><span class="sub">Saldo al {shortDate(b.to)}</span><strong class={b.endCents < 0 ? "neg" : undefined}>{wholeMoney(b.endCents)}</strong></div>
           </div>
-          {b.pendingCents !== 0 && <p class="muted" style={{ margin: "8px 0 0" }}>Incluye lo vencido, contado hoy: <span class="neg">{formatMoney(b.pendingCents)}</span></p>}
+          {b.pendingCents !== 0 && <p class="muted" style={{ margin: "8px 0 0" }}>Incluye lo vencido, contado hoy: <span class="neg">{wholeMoney(b.pendingCents)}</span></p>}
           {b.lines.length > 0 && (
             <details style={{ marginTop: 6 }}>
               <summary class="sub">Ver movimientos ({b.lines.length})</summary>
@@ -459,7 +462,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
           </select>
         </label>
         {error && <p class="error" role="alert">{error}</p>}
-        <div class="row" style={{ marginTop: 12 }}>
+        <div class="row" style={{ marginTop: 20 }}>
           <button type="button" class="btn danger" disabled={busy} onClick={skip}>Omitir</button>
           <button class="btn" disabled={busy}>Confirmar</button>
         </div>
