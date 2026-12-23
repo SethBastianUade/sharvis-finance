@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../src/shared/entry.ts";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../src/shared/entry.ts";
 
 const rows: RecentRow[] = [
   { id: 1, kind: "gasto", accountId: 10, conceptId: 100 },
@@ -21,6 +21,21 @@ describe("entry defaults", () => {
     expect(topConcepts(rows, "ingreso")).toEqual([300]);
     expect(topConcepts(rows, "transfer")).toEqual([]);
     expect(topConcepts(rows, "gasto", 1)).toEqual([100]);
+  });
+  it("shows every account up to 5, else the 4 most used, ties in list order", () => {
+    expect(topAccounts(rows, "gasto", [12, 11, 10])).toEqual([12, 11, 10]);
+    expect(topAccounts(rows, "gasto", [1, 2, 3, 11, 10, 4])).toEqual([10, 11, 1, 2]);
+    const moves: RecentRow[] = [{ id: 1, kind: "transfer", accountId: 1, toAccountId: 6, conceptId: null }];
+    expect(topAccounts(moves, "transfer", [1, 2, 3, 4, 5, 6], "toAccountId")).toEqual([6, 1, 2, 3]);
+  });
+  it("counts a purchase in cuotas as one use", () => {
+    const row = { kind: "gasto" as const, conceptId: null };
+    const many: RecentRow[] = [
+      ...Array.from({ length: 12 }, (_, i) => ({ ...row, id: i + 1, accountId: 1, seriesId: 9 })),
+      { ...row, id: 13, accountId: 6 },
+      { ...row, id: 14, accountId: 6 },
+    ];
+    expect(topAccounts(many, "gasto", [1, 2, 3, 4, 5, 6])).toEqual([6, 1, 2, 3]);
   });
   it("picks the most recently created matching row", () => {
     expect(lastRow(rows, (r) => r.kind === "gasto")?.accountId).toBe(10);

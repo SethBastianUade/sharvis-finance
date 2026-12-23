@@ -250,7 +250,11 @@ async function request<T>(path: string, method: string, body?: unknown): Promise
     headers: body !== undefined ? { "content-type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  const data = await res.json().catch(() => ({}));
+  // A body cut off by a navigation must fail, not turn into {} and get cached.
+  const data = await res.json().catch((e) => {
+    if (res.ok) throw e;
+    return {};
+  });
   if (!res.ok) {
     if (res.status === 401) {
       cacheUser = null;
@@ -265,14 +269,17 @@ async function request<T>(path: string, method: string, body?: unknown): Promise
   return data as T;
 }
 
-export async function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
+async function write<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const data = await request<T>(path, method, body);
+  if (path === "/logout") cacheUser = null;
+  clearCache();
+  return data;
+}
+
+// Not async: that would wrap the staleThenable in a promise that settles once, and no screen would see the refresh.
+export function api<T>(path: string, init?: { method?: string; body?: unknown }): Promise<T> {
   const method = init?.method ?? "GET";
-  if (method !== "GET") {
-    const data = await request<T>(path, method, init?.body);
-    if (path === "/logout") cacheUser = null;
-    clearCache();
-    return data;
-  }
+  if (method !== "GET") return write<T>(path, method, init?.body);
   const user = cacheUser;
   const key = user !== null && isCacheable(method, path) ? cacheKey(user, path) : null;
   const hit = key ? readCache(key) : null;

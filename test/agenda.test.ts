@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { currentMonth, dueItems, historyDays, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
+import { comingUp, currentMonth, dueItems, historyDays, outWithin, weeklyBlocks, type AgendaRow } from "../src/shared/agenda";
 import { expandSeries, skipKey, statementKey, type AccountRow, type SeriesRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
@@ -192,5 +192,30 @@ describe("paid ahead (real row dated after today)", () => {
   it("a real row dated today or earlier is not early", () => {
     const l = dueItems([row({ status: "real", cashDate: "2026-12-07", amountCents: 100, myShareCents: 100 })], accounts, 0, today, "2026-12-31").days.flatMap((d) => d.lines);
     expect(l.every((x) => !x.early)).toBe(true);
+  });
+});
+
+describe("comingUp and outWithin", () => {
+  const line = (k: string, effectCents: number, pending = true) => ({ k, effectCents, pending });
+  const due = {
+    overdue: [line("old", -999)],
+    days: [
+      { date: "2026-12-05", lines: [line("today", -100), line("income", 5000)] },
+      { date: "2026-12-06", lines: [line("paid", -700, false), line("zero", 0)] },
+      { date: "2026-12-12", lines: [line("week", -20)] },
+      { date: "2026-12-13", lines: [line("later", -3), line("last", -4)] },
+    ],
+  };
+
+  it("lists overdue apart and the next n payments, skipping income, transfers without effect and paid lines", () => {
+    const out = comingUp(due);
+    expect(out.overdue.map((l) => l.k)).toEqual(["old"]);
+    expect(out.next.map((l) => l.k)).toEqual(["today", "week", "later"]);
+    expect(comingUp(due, 1).next.map((l) => l.k)).toEqual(["today"]);
+  });
+
+  it("adds what is left to pay through today + days, both ends included, without overdue", () => {
+    expect(outWithin(due, "2026-12-05")).toBe(120);
+    expect(outWithin(due, "2026-12-05", 0)).toBe(100);
   });
 });

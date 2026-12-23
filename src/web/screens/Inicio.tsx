@@ -1,8 +1,11 @@
-// Inicio: KPI carousel, today's patrimonio, the month summary by group and the 12-month projection (nominal, per month).
+// Inicio: KPI carousel, what comes next, the month summary by group, today's patrimonio and the 12-month projection
+// (nominal, per month).
 import { useEffect, useRef, useState } from "preact/hooks";
-import { addMonth } from "../../shared/dates";
+import { addDays, addMonth } from "../../shared/dates";
+import { comingUp } from "../../shared/agenda";
 import { formatMoney } from "../../shared/money";
-import { api, errText, type Projection, type Runway, type Summary } from "../api";
+import { api, errText, type Account, type Balances, type Due, type Line, type Projection, type Runway, type Summary } from "../api";
+import { rowTitle } from "../components/StatementSheet";
 import { navigate } from "../router";
 import { WARP_CAROUSEL_CARDS, WarpCarousel, type WarpCard } from "../components/WarpCarousel";
 import { ProjectionChart } from "./Proyeccion";
@@ -20,6 +23,9 @@ const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const short = (m: string) => MONTHS[Number(m.slice(5)) - 1]!;
 const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
+const shortDate = (iso: string) => `${Number(iso.slice(8))} ${short(iso.slice(0, 7))}`;
+/** Whole pesos with "$" glued to the number, so a wrapped footer never splits them. */
+const glued = (cents: number) => formatMoney(cents, "ARS", true).replace(/ /g, "\u00a0");
 const pct = (bp: number) => `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`;
 
 // Remembered across screens, like Movimientos' filters, so coming back lands on the same month and card.
@@ -39,29 +45,31 @@ function useReducedMotion() {
 }
 
 /** `big`: a card that shows words (a date) instead of an amount. */
-interface Kpi { title: string; cents: number; footer: string; to: string; signed?: boolean; big?: { value: string; unit: string; text: string } }
+interface Kpi { title: string; cents: number; footer: string; to: string; cta: string; signed?: boolean; big?: { value: string; unit: string; text: string } }
 
-function kpis(s: Summary, r: Runway | null, c: (cents: number, month: string) => number, real: boolean): Kpi[] {
+function kpis(s: Summary, b: Balances | null, r: Runway | null, c: (cents: number, month: string) => number, real: boolean): Kpi[] {
   const k = s.kpis, m = s.month;
   const tag = real ? " · en pesos de hoy" : "";
   const vsPrev = k.gastoChangeBp === null ? "sin mes anterior" : `${pct(k.gastoChangeBp)} vs ${short(addMonth(m, -1))}`;
   const vsCpi = k.cpi ? ` · IPC ${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? " (esperado)" : ""}` : "";
   const runway: Kpi[] = r
     ? [{
-        title: runsOutLabel(r).replace("alcanza ", "alcanza\n"), cents: 0, footer: `Sin cobrar: ${coverageText(r)}`, to: "/cobertura",
+        title: runsOutLabel(r).replace("alcanza ", "alcanza\n"), cents: 0, footer: `Sin cobrar: ${coverageText(r)}`, to: "/cobertura", cta: "Ver cobertura",
         big: r.runsOutMonth
           ? { value: short(r.runsOutMonth), unit: r.runsOutMonth.slice(0, 4), text: runsOutText(r) }
           : { value: `+${r.months.length}`, unit: "meses", text: runsOutText(r) },
       }]
     : [];
+  // Without /balances the first card falls back to the summary's Disponible.
+  const first: Kpi = b && b.cardsPendingCents !== 0
+    ? { title: "Te queda tras\nlas tarjetas", cents: b.availableAfterCardsCents, footer: `Disponible ${glued(b.totalDisponibleCents)} −\u00a0tarjetas ${glued(b.cardsPendingCents)}`, to: "/cuentas", cta: "Ver cuentas" }
+    : { title: "Disponible\nhoy", cents: b ? b.availableAfterCardsCents : k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas", cta: "Ver cuentas" };
   return [
-    { title: "Disponible\nhoy", cents: k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas" },
-    { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}` },
-    { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}` },
-    { title: `Resultado de\n${long(m)}`, cents: c(k.finDeMes.cents, m), signed: true, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}` },
+    first,
+    { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}`, cta: "Ver gastos" },
+    { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}`, cta: "Ver ingresos" },
+    { title: `Resultado de\n${long(m)}`, cents: c(k.finDeMes.cents, m), signed: true, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}`, cta: "Ver proyección" },
     ...runway,
-    { title: "Invertido", cents: k.invertidoCents, footer: "Al precio de hoy, con el efectivo del broker", to: "/inversiones" },
-    { title: "Prestado", cents: k.prestadoCents, footer: "A terceros", to: "/cuentas?bucket=prestado" },
   ];
 }
 
@@ -71,6 +79,10 @@ export function Inicio({ userId }: { userId: number }) {
   const [data, setData] = useState<Summary | null>(null);
   const [proj, setProj] = useState<Projection | null>(null);
   const [runway, setRunway] = useState<Runway | null>(null);
+  const [balances, setBalances] = useState<Balances | null | undefined>(undefined); // null: the request failed
+  const [due, setDue] = useState<Due | null>(null);
+  const [names, setNames] = useState<Map<number, string> | null>(null);
+  const [dueError, setDueError] = useState(""); // apart: changing month clears `error`, and /agenda/due is not refetched
   const [error, setError] = useState("");
   const reduced = useReducedMotion();
   const v = useRealView();
@@ -87,7 +99,13 @@ export function Inicio({ userId }: { userId: number }) {
   useEffect(() => void api<Projection>("/projection?months=12").then(setProj, (e) => setError(errText(e))), []);
   useEffect(() => void api<Runway>("/runway").then(setRunway, () => {}), []); // optional card: Inicio works without it
 
-  const list = data ? kpis(data, runway, v.c, v.on) : [];
+  useEffect(() => void api<Balances>("/balances").then(setBalances, () => setBalances(null)), []);
+  // Two calls, not Promise.all: each one has to hand its own background refresh to the screen.
+  useEffect(() => void api<Due>("/agenda/due").then((d) => (setDue(d), setDueError("")), (e) => setDueError(errText(e))), []);
+  useEffect(() => void api<Account[]>("/accounts").then((a) => setNames(new Map(a.map((x) => [x.id, x.name]))), () => setNames(new Map())), []);
+
+  // Both are needed before the first card gets a title, so it never swaps one for the other on screen.
+  const list = data && balances !== undefined ? kpis(data, balances, runway, v.c, v.on) : null;
   // A brand-new user gets the first steps instead of a carousel of zeros.
   if (data && showFirstSteps(data.started, skipped)) {
     return (
@@ -102,22 +120,39 @@ export function Inicio({ userId }: { userId: number }) {
     <main class="screen home">
       <h1 class="sr-only">Inicio</h1>
       <RealChip />
-      {error && <LoadError msg={error} />}
+      {(error || dueError) && <LoadError msg={error || dueError} />}
 
-      {!data && !error && (
+      {list ? (reduced ? <KpiList items={list} /> : <Carousel items={list} />) : !error && (
         <Loading>
           {reduced ? (
-            <ul class="kpis">{[0, 1, 2, 3].map((i) => <li key={i}><span class="sub"><Sk w="60%" /></span><strong><Sk w="75%" /></strong><span class="sub"><Sk w="45%" /></span></li>)}</ul>
+            <ul class="kpis">{[0, 1, 2, 3, 4].map((i) => <li key={i}><span class="sub"><Sk w="60%" /></span><strong><Sk w="75%" /></strong><span class="sub"><Sk w="45%" /></span></li>)}</ul>
           ) : (
-            <div class="hero"><div class="sk sk-box hero-sk" /></div>
+            <>
+              <div class="hero"><div class="sk sk-box hero-sk" /></div>
+              <div class="hero-row"><Sk w={66} /><span class="hero-cta"><Sk w={90} /></span></div>
+            </>
           )}
-          <section class="card"><h2><Sk w="45%" /></h2><strong class="figure"><Sk w="60%" /></strong><SkBars n={3} /></section>
-          <section class="card"><h2><Sk w="55%" /></h2><SkTotals n={4} /></section>
         </Loading>
       )}
-      {data && (reduced ? <KpiList items={list} /> : <Carousel items={list} />)}
-      {data && <Patrimonio s={data} />}
-      {data && <MonthSummary s={data} onMonth={setMonth} />}
+      {due && names ? <ComingUp due={due} names={names} /> : !dueError && (
+        <Loading>
+          <section class="card">
+            <div class="day-head"><h2><Sk w={120} /></h2></div>
+            <ul class="list">{[0, 1, 2].map((i) => <li key={i} class="item"><span class="grow"><span class="title"><Sk w="55%" /></span><span class="sub"><Sk w="40%" /></span></span><Sk w={80} /></li>)}</ul>
+          </section>
+        </Loading>
+      )}
+      {data ? (
+        <>
+          <MonthSummary s={data} onMonth={setMonth} />
+          <Patrimonio s={data} />
+        </>
+      ) : !error && (
+        <Loading>
+          <section class="card"><h2><Sk w="55%" /></h2><SkTotals n={4} /></section>
+          <section class="card"><h2><Sk w="45%" /></h2><strong class="figure"><Sk w="60%" /></strong><SkBars n={3} /></section>
+        </Loading>
+      )}
       {!proj && !error && (
         <Loading>
           <section class="card"><div class="day-head"><h2><Sk w={190} /></h2></div><SkChart /></section>
@@ -175,7 +210,10 @@ function Carousel({ items }: { items: Kpi[] }) {
         style={{ position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)", width: "176%", height: "100%", minHeight: 0, aspectRatio: "auto" }}
       />
       </div>
-      <a href={front.to} class="hero-cta" aria-label={`Ver ${front.title.replace("\n", " ")}`}>Ver <span aria-hidden="true">→</span></a>
+      <div class="hero-row">
+        <span class="dots" aria-hidden="true">{items.map((k, i) => <span key={k.to} class={i === idx ? "on" : undefined} />)}</span>
+        <a href={front.to} class="hero-cta">{front.cta} <span aria-hidden="true">→</span></a>
+      </div>
     </>
   );
 }
@@ -197,28 +235,66 @@ function KpiList({ items }: { items: Kpi[] }) {
   );
 }
 
+function ComingUp({ due, names }: { due: Due; names: Map<number, string> }) {
+  const { overdue, next } = comingUp(due);
+  const hidden = overdue.length - 3;
+  return (
+    <section class="card">
+      <div class="day-head">
+        <h2>Lo que viene</h2>
+        <a href="/agenda" class="link" style={{ paddingRight: 0 }}>Ver agenda <span aria-hidden="true">→</span></a>
+      </div>
+      {overdue.length + next.length === 0 ? (
+        <p class="muted" style={{ margin: 0 }}>No tenés pagos pendientes hasta el {shortDate(due.until)}.</p>
+      ) : (
+        <ul class="list">
+          {overdue.slice(0, 3).map((l) => <li key={l.key}><ComingRow line={l} today={due.today} names={names} /></li>)}
+          {hidden > 0 && <li><a href="/agenda" class="item">y {hidden} {hidden === 1 ? "vencido" : "vencidos"} más</a></li>}
+          {next.map((l) => <li key={l.key}><ComingRow line={l} today={due.today} names={names} /></li>)}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function ComingRow({ line, today, names }: { line: Line; today: string; names: Map<number, string> }) {
+  const r = line.rows[0]!;
+  const statement = line.type === "statement";
+  const when = line.overdue ? `Venció ${shortDate(line.cashDate)}`
+    : line.cashDate === today ? "hoy" : line.cashDate === addDays(today, 1) ? "mañana" : shortDate(line.cashDate);
+  const where = statement ? "Resumen" : r.kind === "transfer" ? "Entre cuentas" : names.get(r.accountId);
+  const v = line.effectCents;
+  return (
+    <a href="/agenda" class="item">
+      <span class="grow">
+        <span class="title">{statement ? names.get(line.accountId) ?? "Tarjeta" : rowTitle(r, names)}</span>
+        <span class="sub">{when}{where ? ` · ${where}` : ""}</span>
+      </span>
+      <span class={`money ${line.overdue ? "neg" : v > 0 ? "pos" : statement ? "debt" : r.virtual ? "est" : ""}`}>
+        {!statement && r.virtual && <span aria-label="estimado">≈ </span>}
+        {v > 0 ? "+ " : ""}{formatMoney(v || r.amountCents)}
+      </span>
+    </a>
+  );
+}
+
 function Patrimonio({ s }: { s: Summary }) {
   const k = s.kpis;
   const total = k.disponibleCents + k.invertidoCents + k.prestadoCents;
-  const real = k.consumoRealChangeBp;
   return (
     <section class="card">
       <h2>Tu patrimonio hoy</h2>
       <strong class={`figure ${total < 0 ? "neg" : ""}`}>{formatMoney(total, "ARS", true)}</strong>
       <ul class="bars" style={{ marginTop: 8 }}>
-        {([["Disponible hoy", k.disponibleCents], ["Invertido", k.invertidoCents], ["Prestado", k.prestadoCents]] as const).map(([name, cents]) => (
+        {([["Disponible hoy", k.disponibleCents, "/cuentas"], ["Invertido", k.invertidoCents, "/inversiones"], ["Prestado", k.prestadoCents, "/cuentas?bucket=prestado"]] as const).map(([name, cents, to]) => (
           <li key={name}>
-            <span class="title">{name}</span>
-            <span class={`money ${cents < 0 ? "neg" : ""}`}>{formatMoney(cents, "ARS", true)}</span>
+            <a href={to} class="item bar-row">
+              <span class="title">{name} <span aria-hidden="true">→</span></span>
+              <span class={`money ${cents < 0 ? "neg" : ""}`}>{formatMoney(cents, "ARS", true)}</span>
+            </a>
           </li>
         ))}
       </ul>
-      {real !== null && (
-        <p class="muted" style={{ marginBottom: 0 }}>
-          {capital(long(s.month))} vs. {long(addMonth(s.month, -1))}, ajustado por inflación:{" "}
-          <strong>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
-        </p>
-      )}
     </section>
   );
 }
@@ -228,6 +304,7 @@ const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void }) {
   const { c } = useRealView();
   const m = s.month;
+  const real = s.kpis.consumoRealChangeBp;
   const t = {
     ...s.summary,
     ingresosCents: c(s.summary.ingresosCents, m), gastosMyShareCents: c(s.summary.gastosMyShareCents, m), reintegrosCents: c(s.summary.reintegrosCents, m),
@@ -266,11 +343,17 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
         <div><span class="sub">Resultado</span><strong class={result < 0 ? "neg" : result > 0 ? "pos" : undefined}>{result > 0 ? "+ " : ""}{formatMoney(result, "ARS", true)}</strong></div>
       </div>
       {result !== t.netCents && <p class="muted" style={{ margin: "4px 0 0" }}>Incluye lo vencido de meses anteriores.</p>}
+      {real !== null && (
+        <p class="muted" style={{ margin: "8px 0 0" }}>
+          {capital(long(m))} vs. {long(addMonth(m, -1))}, ajustado por inflación:{" "}
+          <strong>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
+        </p>
+      )}
       <SpendHelp />
       {(t.reintegrosCents > 0 || t.gastosCashCents !== t.gastosMyShareCents) && (
         <p class="muted" style={{ margin: "4px 0 0" }}>
           {t.reintegrosCents > 0 && <>Reintegros: {formatMoney(t.reintegrosCents, "ARS", true)}. </>}
-          {t.gastosCashCents !== t.gastosMyShareCents && <>Sale en total, con la parte de otros: {formatMoney(t.gastosCashCents, "ARS", true)}.</>}
+          {t.gastosCashCents !== t.gastosMyShareCents && <>Sale en total, con la parte de otros: <span style={{ whiteSpace: "nowrap" }}>{formatMoney(t.gastosCashCents, "ARS", true)}</span>.</>}
         </p>
       )}
       {t.groups.length > 0 && <h3 style={{ margin: "18px 0 0", fontSize: "var(--fs-body)" }}>En qué consumiste</h3>}

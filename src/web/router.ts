@@ -30,5 +30,14 @@ export function onLinkClick(e: MouseEvent) {
   navigate(a.pathname + a.search);
 }
 
+export interface FlashMsg {
+  text: string;
+  /** Offers "Deshacer". */
+  undo?: () => Promise<unknown>;
+  /** A check icon, for a saved movement. */
+  check?: boolean;
+}
+
 /** A short "Guardado"-style message shown by App, which survives the screen change that usually follows. */
-export const flash = (text: string) => dispatchEvent(new CustomEvent("flash", { detail: text }));
+export const flash = (text: string, undo?: FlashMsg["undo"], check?: boolean) =>
+  dispatchEvent(new CustomEvent<FlashMsg>("flash", { detail: { text, undo, check } }));

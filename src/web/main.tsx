@@ -2,7 +2,7 @@ import "./styles.css";
 import { Fragment, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { api, ApiError, errText, retry, setRetryHandler, setStaleHandler, setUnauthorizedHandler } from "./api";
-import { onLinkClick, usePath } from "./router";
+import { flash, onLinkClick, usePath, type FlashMsg } from "./router";
 import { Movimientos } from "./screens/Movimientos";
 import { Cargar } from "./screens/Cargar";
 import { Ajustes } from "./screens/Ajustes";
@@ -23,7 +23,7 @@ function App() {
   const path = full.split("?")[0]!;
   // undefined = still checking the session, null = logged out.
   const [me, setMe] = useState<Me | null | undefined>(undefined);
-  const [gen, setGen] = useState(0); // bumped by "Reintentar" to re-mount the screen
+  const [gen, setGen] = useState(0); // bumped by "Reintentar" and "Deshacer" to re-mount the screen
 
   const [meError, setMeError] = useState("");
   const [stale, setStale] = useState(false); // the screen shows cached data whose refresh failed
@@ -87,18 +87,32 @@ function App() {
   );
 }
 
+let flashes = 0; // keys each toast, so a repeated text is announced again
+
 function Flash({ stale }: { stale: boolean }) {
-  const [text, setText] = useState("");
+  const [toast, setToast] = useState<(FlashMsg & { at: number; running?: boolean }) | null>(null);
   useEffect(() => {
-    const on = (e: Event) => setText((e as CustomEvent<string>).detail);
+    const on = (e: Event) => setToast({ ...(e as CustomEvent<FlashMsg>).detail, at: ++flashes });
     addEventListener("flash", on);
     return () => removeEventListener("flash", on);
   }, []);
   useEffect(() => {
-    if (!text) return;
-    const t = setTimeout(() => setText(""), 2500);
+    if (!toast || toast.running) return;
+    const t = setTimeout(() => setToast(null), toast.undo ? 8000 : 2500);
     return () => clearTimeout(t);
-  }, [text]);
+  }, [toast]);
+  async function undo(msg: FlashMsg & { at: number }) {
+    setToast({ ...msg, running: true });
+    try {
+      await msg.undo!();
+      // A later save keeps its own toast and Deshacer; a failure below still replaces it, so it is never silent.
+      setToast((t) => (t?.at === msg.at ? { text: "Deshecho", at: ++flashes } : t));
+      // Re-mounting the entry form would lose what is being typed.
+      if (!location.pathname.startsWith("/cargar")) retry();
+    } catch (x) {
+      flash(errText(x));
+    }
+  }
   return (
     <div class="toast-wrap" role="status" aria-live="polite" style={{ display: "grid", gap: "8px" }}>
       {stale && (
@@ -107,7 +121,18 @@ function Flash({ stale }: { stale: boolean }) {
           <button type="button" class="link" onClick={retry}>Reintentar</button>
         </div>
       )}
-      {text && <div class="toast"><span class="grow">{text}</span></div>}
+      {toast && (
+        // Keeping focus: a blur would close the keyboard and move the toast under the finger.
+        <div class="toast" key={toast.at} onMouseDown={(ev) => ev.preventDefault()}>
+          {toast.check && (
+            <svg class="pos" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m5 12 5 5 9-10" />
+            </svg>
+          )}
+          <span class="grow toast-text">{toast.text}</span>
+          {toast.undo && <button type="button" class="link" disabled={toast.running} onClick={() => undo(toast)}>Deshacer</button>}
+        </div>
+      )}
     </div>
   );
 }

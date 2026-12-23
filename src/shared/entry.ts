@@ -7,7 +7,9 @@ export interface RecentRow {
   id: number;
   kind: EntryKind;
   accountId: number;
+  toAccountId?: number | null;
   conceptId: number | null;
+  seriesId?: number | null;
 }
 
 /** A movement dated after today is a plan, not a fact. */
@@ -22,6 +24,23 @@ export function topConcepts(rows: RecentRow[], kind: EntryKind, n = 6): number[]
     stats.set(r.conceptId, { count: s.count + 1, last: Math.max(s.last, r.id) });
   }
   return [...stats].sort((a, b) => b[1].count - a[1].count || b[1].last - a[1].last).slice(0, n).map(([id]) => id);
+}
+
+/**
+ * Accounts shown as chips, out of `ids` (in list order): all of them up to 5, else the 4 most used by recent movements
+ * of `kind` (`field` picks source or destination); a series (cuotas, repeats) counts once; ties keep list order.
+ */
+export function topAccounts(rows: RecentRow[], kind: EntryKind, ids: number[], field: "accountId" | "toAccountId" = "accountId"): number[] {
+  if (ids.length <= 5) return ids;
+  const uses = new Map<number, number>();
+  const series = new Set<number>();
+  for (const r of rows) {
+    const id = r[field];
+    if (r.kind !== kind || id == null || (r.seriesId != null && series.has(r.seriesId))) continue;
+    if (r.seriesId != null) series.add(r.seriesId);
+    uses.set(id, (uses.get(id) ?? 0) + 1);
+  }
+  return [...ids].sort((a, b) => (uses.get(b) ?? 0) - (uses.get(a) ?? 0)).slice(0, 4);
 }
 
 /** The most recently created row matching `match` (ids grow with creation, dates do not: series are created ahead). */

@@ -84,6 +84,7 @@ describe("money", () => {
     expect(formatMoney(-150000, "USD")).toBe("− US$ 1.500");
     expect(formatMoney(202940950, "ARS", true)).toBe("$ 2.029.410");
     expect(formatMoney(-49, "ARS", true)).toBe("$ 0");
+    expect(formatMoney(-1845050, "ARS", true)).toBe("− $ 18.451");
   });
 
   it("splits installments that add up exactly", () => {

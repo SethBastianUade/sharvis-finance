@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { installmentDue } from "../../shared/cards";
 import { arsFromUsd } from "../../shared/fx";
 import { addDays, addMonth } from "../../shared/dates";
-import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../../shared/entry";
 import { formatMoney, parseMoney, shareCents } from "../../shared/money";
 import { onAmountInput } from "../amountInput";
 import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
@@ -34,7 +34,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [recent, setRecent] = useState<RecentRow[] | null>(e ? [] : null);
   const [statements, setStatements] = useState<Statement[] | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "save" | "again" | "delete">("");
   const [tried, setTried] = useState(false);
 
   const [kind, setKind] = useState<Kind>(e?.kind ?? "gasto");
@@ -47,7 +47,6 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [accountId, setAccountId] = useState(e ? String(e.accountId) : "");
   const [toAccountId, setToAccountId] = useState(e?.toAccountId ? String(e.toAccountId) : "");
   const [conceptId, setConceptId] = useState(e?.conceptId ? String(e.conceptId) : "");
-  const [conceptTouched, setConceptTouched] = useState(!!e);
   const [status, setStatus] = useState<Movement["status"]>(e?.status ?? "real");
   const [statusTouched, setStatusTouched] = useState(!!e); // an edited movement keeps its stored status
   const [note, setNote] = useState(e?.note ?? "");
@@ -60,8 +59,8 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [repeat, setRepeat] = useState<"none" | "monthly" | "months">("none");
   const [months, setMonths] = useState(3);
   const [scope, setScope] = useState<"one" | "future">("one");
-  const [more, setMore] = useState(partial || !!e?.note);
-  const [picking, setPicking] = useState(false);
+  const [more, setMore] = useState(!!e?.note);
+  const [picking, setPicking] = useState<"" | "concepto" | "cuenta" | "hacia">("");
   const [query, setQuery] = useState("");
   const [conceptsReady, setConceptsReady] = useState(false);
   const [accountsReady, setAccountsReady] = useState(false);
@@ -74,7 +73,7 @@ export function Cargar({ editId }: { editId: number | null }) {
     api<Concept[]>("/concepts").then((c) => (setConcepts(c), setConceptsReady(true)), (x) => setError(errText(x)));
     if (!e) {
       amountRef.current?.focus();
-      // Recent movements drive the defaults: last account per kind, last concept per account, most used concepts.
+      // Recent movements drive the defaults: last account per kind, most used accounts and concepts.
       const t = today();
       api<Movement[]>(`/movements?from=${addDays(t, -120)}`).then(setRecent, () => setRecent([]));
     }
@@ -125,13 +124,15 @@ export function Cargar({ editId }: { editId: number | null }) {
   const conceptOpts = [...optsFor(kind, accountId), ...concepts.filter((c) => String(c.id) === conceptId && !optsFor(kind, accountId).includes(c))];
   const isSeries = !!e?.seriesId;
 
-  const lastConcept = (k: Kind, acc: string) => {
+  /** A concept is only preselected when there is nothing to choose. */
+  const onlyConcept = (k: Kind, acc: string) => {
     const opts = optsFor(k, acc);
-    const row = lastRow(recent ?? [], (r) => r.kind === k && String(r.accountId) === acc && opts.some((c) => c.id === r.conceptId));
-    return row ? String(row.conceptId) : opts.length === 1 ? String(opts[0]!.id) : "";
+    return opts.length === 1 ? String(opts[0]!.id) : "";
   };
 
+  // The three ignore taps while saving: reset() closes over the values the save started with.
   function chooseKind(k: Kind) {
+    if (busy) return;
     setKind(k);
     const opts = accounts.filter((a) => a.active && fitsKind(a, k));
     const last = lastRow(recent ?? [], (r) => r.kind === k && opts.some((a) => a.id === r.accountId));
@@ -140,26 +141,22 @@ export function Cargar({ editId }: { editId: number | null }) {
     setAccountId(acc);
     const tos = opts.filter((a) => String(a.id) !== acc);
     setToAccountId(k === "transfer" && tos.length === 1 ? String(tos[0]!.id) : "");
-    setConceptId(lastConcept(k, acc));
-    setConceptTouched(false);
+    setConceptId(onlyConcept(k, acc));
   }
 
   function chooseAccount(id: string) {
+    if (busy || id === accountId) return; // tapping the pressed chip changes nothing
     setAccountId(id);
     setPlainGasto(false);
-    // A concept the new account doesn't offer is dropped; an untouched one follows the account's last use.
-    if (!conceptTouched || !optsFor(kind, id).some((c) => String(c.id) === conceptId)) setConceptId(lastConcept(kind, id)), setConceptTouched(false);
+    // A concept the new account doesn't offer is dropped.
+    if (!optsFor(kind, id).some((c) => String(c.id) === conceptId)) setConceptId(onlyConcept(kind, id));
     if (id === toAccountId) setToAccountId("");
   }
 
   function chooseDate(d: string) {
+    if (busy) return;
     setDate(d);
     if (!statusTouched && /^\d{4}-\d{2}-\d{2}$/.test(d)) setStatus(defaultStatus(d, today()));
-  }
-
-  function pickConcept(id: string) {
-    setConceptId(id);
-    setConceptTouched(true);
   }
 
   // Chips: the most used concepts, padded with the rest in list order. A choice from "Ver todos" takes the last
@@ -199,16 +196,14 @@ export function Cargar({ editId }: { editId: number | null }) {
   const errOf = (f: Field) => errs[f] && <p class="error" id={`${f}-err`}>{errs[f]}</p>;
   const invalid = (f: Field) => (errs[f] ? { "aria-invalid": true, "aria-describedby": `${f}-err` } : {});
 
-  async function save(ev: Event) {
-    ev.preventDefault();
+  async function save(again = false) {
     setError("");
     setTried(true);
     const found = validate();
     const first = (["importe", "cuenta", "hacia", "concepto", "fecha", "parte"] as Field[]).find((f) => found[f]);
     if (first) {
       if (first === "fecha") setOtherDate(true);
-      if (first === "parte") setMore(true);
-      // after the error renders (and a closed section opens), bring the field into view
+      // after the error renders, bring the field into view
       requestAnimationFrame(() => {
         const el = document.getElementById(first);
         el?.scrollIntoView({ block: "center" });
@@ -216,44 +211,84 @@ export function Cargar({ editId }: { editId: number | null }) {
       });
       return;
     }
-    (document.activeElement as HTMLElement | null)?.blur(); // close the keyboard
+    // "Guardar y otro" focuses the amount within the tap (iOS opens no keyboard later); Guardar closes the keyboard.
+    if (again) amountRef.current?.focus({ preventScroll: true });
+    else (document.activeElement as HTMLElement | null)?.blur();
 
+    const signed = kind === "ajuste" && negative ? -cents! : cents!;
     const body = {
       status,
       accountId: Number(accountId),
       toAccountId: kind === "transfer" ? Number(toAccountId) : undefined,
       conceptId: kind === "gasto" || kind === "ingreso" ? Number(conceptId) : undefined,
-      ...(showUsd ? { origAmountCents: cents! } : { amountCents: kind === "ajuste" && negative ? -cents! : cents! }),
+      ...(showUsd ? { origAmountCents: cents! } : { amountCents: signed }),
       share,
       note: note.trim() || undefined,
     };
-    setBusy(true);
+    setBusy(again ? "again" : "save");
     try {
       if (e) {
         await api(`/movements/${e.id}?scope=${scope}`, { method: "PATCH", body: scope === "one" ? { ...body, date } : body });
-      } else {
-        await api("/movements", {
-          method: "POST",
-          body: {
-            ...body,
-            ...(showUsd && { origCurrency: "USD" }),
-            kind,
-            date,
-            installments: kind === "gasto" && isCard && installments > 1 ? installments : undefined,
-            repeat: repeat === "none" ? undefined : { mode: repeat, months: repeat === "months" ? months : undefined },
-          },
-        });
+        return done("Guardado");
       }
-      done("Guardado");
+      const cuotas = kind === "gasto" && isCard && installments > 1 ? installments : undefined;
+      const { ids } = await api<{ ids: number[] }>("/movements", {
+        method: "POST",
+        body: {
+          ...body,
+          ...(showUsd && { origCurrency: "USD" }),
+          kind,
+          date,
+          installments: cuotas,
+          repeat: repeat === "none" ? undefined : { mode: repeat, months: repeat === "months" ? months : undefined },
+        },
+      });
+      const series = ids.length > 1 || repeat !== "none"; // the whole series goes, from its first row
+      const undo = () => api(`/movements/${Math.min(...ids)}${series ? "?scope=future" : ""}`, { method: "DELETE" });
+      const accountName = (id: string) => accounts.find((a) => String(a.id) === id)?.name;
+      const money = formatMoney(signed, showUsd ? "USD" : account!.currency);
+      const text = [
+        ...(kind === "transfer"
+          ? [money, `${accountName(accountId)} → ${accountName(toAccountId)}`]
+          : kind === "ajuste"
+            ? ["Ajuste", money, accountName(accountId)]
+            : [money, concepts.find((c) => String(c.id) === conceptId)?.name, accountName(accountId)]),
+        cuotas && `${cuotas} cuotas`,
+      ].filter(Boolean).join(" · ");
+      if (!again) return done(text, undo);
+      flash(text, undo, true);
+      setRecent((r) => [...(r ?? []), { id: Math.max(...ids), kind, accountId: body.accountId, toAccountId: body.toAccountId, conceptId: body.conceptId ?? null }]);
+      reset();
     } catch (x) {
       setError(errText(x));
-      setBusy(false);
+      setBusy("");
     }
   }
 
+  /** Ready for the next one: same kind, accounts and date. */
+  function reset() {
+    setAmount("");
+    setNegative(false);
+    setConceptId(onlyConcept(kind, accountId));
+    setNote("");
+    setShareOn(false);
+    setShareMode("pct");
+    setShareText("50");
+    setInstallments(1);
+    setRepeat("none");
+    setMonths(3);
+    setUsd(false);
+    setStatus(defaultStatus(date, today()));
+    setStatusTouched(false);
+    setTried(false);
+    setBusy("");
+    typed.current = false;
+    scrollTo(0, 0);
+  }
+
   /** Back to wherever the user came from; after a reload there is nowhere, so the movement's month. */
-  function done(text: string) {
-    flash(text);
+  function done(text: string, undo?: () => Promise<unknown>) {
+    flash(text, undo, !!undo);
     if (inAppHistory) history.back();
     else navigate(`/movimientos?month=${date.slice(0, 7)}`);
   }
@@ -262,13 +297,13 @@ export function Cargar({ editId }: { editId: number | null }) {
     if (!e) return;
     const what = scope === "future" ? "este movimiento y los siguientes de la serie" : "este movimiento";
     if (!confirm(`¿Borrar ${what}? No se puede deshacer.`)) return;
-    setBusy(true);
+    setBusy("delete");
     try {
       await api(`/movements/${e.id}?scope=${scope}`, { method: "DELETE" });
       done("Borrado");
     } catch (x) {
       setError(errText(x));
-      setBusy(false);
+      setBusy("");
     }
   }
 
@@ -278,7 +313,6 @@ export function Cargar({ editId }: { editId: number | null }) {
   const firstDue = cardRule && validDate && statements ? installmentDue(date, cardRule, Object.fromEntries(statements.map((s) => [s.month, { closing: s.closingDate, due: s.dueDate }]))) : null;
   const myShare = kind === "gasto" && shareOn && arsCents && share ? shareCents(arsCents, share) : null;
   const extras = [
-    kind === "gasto" && shareOn && "Compartido",
     !e && repeat !== "none" && (repeat === "monthly" ? "Todos los meses" : `${months} meses`),
     status === "previsto" && (kind === "ingreso" ? "Por cobrar" : "Por pagar"),
     note.trim() && "Nota",
@@ -294,6 +328,28 @@ export function Cargar({ editId }: { editId: number | null }) {
   }
   // A picker's search box is not data: it lives in its own dialog.
   const markTyped = (ev: Event) => void ((ev.target as Element).closest("dialog") || (typed.current = true));
+
+  /** Account chips: a choice from "Otra" takes the last slot, like concepts. */
+  const accountField = (id: "cuenta" | "hacia", label: string, list: Account[], value: string, choose: (id: string) => void) => {
+    let shown = topAccounts(recent ?? [], kind, list.map((a) => a.id), id === "hacia" ? "toAccountId" : "accountId").map(String);
+    if (value && !shown.includes(value)) shown = [...shown.slice(0, -1), value];
+    return (
+      <div class="field">
+        <span id={`${id}-l`}>{label}</span>
+        <div id={id} class="chips wrap" role="group" aria-labelledby={`${id}-l`} tabIndex={-1} {...invalid(id)}>
+          {!ready && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
+          {(ready || error) && shown.map((v) => (
+            <button type="button" class="chip" key={v} aria-pressed={v === value} onClick={() => choose(v)}>{list.find((a) => String(a.id) === v)?.name}</button>
+          ))}
+          {(ready || error) && list.length > shown.length && (
+            <button type="button" class="chip more" onClick={() => setPicking(id)}>Otra</button>
+          )}
+        </div>
+        {ready && list.length === 0 && <span class="muted">{id === "hacia" ? "Necesitás otra cuenta para mover plata. Agregala en Ajustes." : "No tenés cuentas. Agregalas en Ajustes."}</span>}
+        {errOf(id)}
+      </div>
+    );
+  };
 
   const kindAndAccount = (
     <>
@@ -318,21 +374,7 @@ export function Cargar({ editId }: { editId: number | null }) {
           </div>
         )}
 
-        <label class="field">
-          <span>{kind === "transfer" ? "Desde" : "Cuenta"}</span>
-          {ready || error ? (
-            <select id="cuenta" class="input" value={accountId} onChange={(x) => chooseAccount(x.currentTarget.value)} {...invalid("cuenta")}>
-              <option value="" disabled>Elegí…</option>
-              {usable(kind).map((a) => (
-                <option key={a.id} value={a.id}>{a.name}</option>
-              ))}
-            </select>
-          ) : (
-            <Loading><div class="input"><Sk w="40%" /></div></Loading>
-          )}
-          {errOf("cuenta")}
-        </label>
-
+        {accountField("cuenta", kind === "transfer" ? "Desde" : "Cuenta", usable(kind), accountId, chooseAccount)}
     </>
   );
   const investing = !e && kind === "gasto" && account?.bucket === "invertido" && !plainGasto;
@@ -352,12 +394,12 @@ export function Cargar({ editId }: { editId: number | null }) {
           <InvestmentBuy
             account={account!}
             accounts={accounts}
-            header={<>{kindAndAccount}<button type="button" class="link" onClick={() => setPlainGasto(true)}>No es una compra: es un gasto (comisión, impuesto)</button></>}
+            header={<>{kindAndAccount}<button type="button" class="link" style={{ marginTop: 8, paddingLeft: 0, textAlign: "left" }} onClick={() => setPlainGasto(true)}>No es una compra: es un gasto (comisión, impuesto)</button></>}
             onDone={(text) => (flash(text), inAppHistory ? history.back() : navigate("/inversiones"))}
           />
         </>
       ) : (
-      <form onSubmit={save} noValidate>
+      <form onSubmit={(x) => (x.preventDefault(), save())} noValidate>
         <div class="amount">
           <label for="importe" class="muted">
             {!e && kind === "gasto" && isCard ? "Total de la compra" : "Importe"}
@@ -368,7 +410,7 @@ export function Cargar({ editId }: { editId: number | null }) {
             {/* past 9 characters the figure shrinks so a long amount still fits a phone */}
             <span class="amount-fit" style={amount.length > 9 ? { fontSize: `${Math.max(28, Math.floor((44 * 9) / amount.length))}px` } : undefined}>
               <span aria-hidden="true">{amount || "0"}</span>
-              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => onAmountInput(x, amount, setAmount)} {...enterKey()} {...invalid("importe")} />
+              <input id="importe" ref={amountRef} size={1} class={amountCls} inputMode="decimal" placeholder="0" autocomplete="off" value={amount} onInput={(x) => (busy ? (x.currentTarget.value = amount) : onAmountInput(x, amount, setAmount))} {...enterKey()} {...invalid("importe")} />
             </span>
           </div>
           {errOf("importe")}
@@ -396,26 +438,17 @@ export function Cargar({ editId }: { editId: number | null }) {
 
         <div class="slot">
           {kind === "transfer" ? (
-            <label class="field">
-              <span>Hacia</span>
-              <select id="hacia" class="input" value={toAccountId} onChange={(x) => setToAccountId(x.currentTarget.value)} {...invalid("hacia")}>
-                <option value="" disabled>Elegí…</option>
-                {toOpts.map((a) => (
-                  <option key={a.id} value={a.id}>{a.name}</option>
-                ))}
-              </select>
-              {errOf("hacia")}
-            </label>
+            accountField("hacia", "Hacia", toOpts, toAccountId, setToAccountId)
           ) : kind === "gasto" || kind === "ingreso" ? (
             <div class="field">
               <span id="concepto-l">Concepto</span>
               <div id="concepto" class="chips wrap" role="group" aria-labelledby="concepto-l" tabIndex={-1} {...invalid("concepto")}>
                 {!ready && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
                 {ready && chipConcepts.map((c) => (
-                  <button type="button" class="chip" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => pickConcept(String(c.id))}>{conceptLabel(c)}</button>
+                  <button type="button" class="chip" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => setConceptId(String(c.id))}>{conceptLabel(c)}</button>
                 ))}
                 {ready && conceptOpts.length > chipConcepts.length && (
-                  <button type="button" class="chip more" onClick={() => (setQuery(""), setPicking(true))}>Ver todos</button>
+                  <button type="button" class="chip more" onClick={() => (setQuery(""), setPicking("concepto"))}>Ver todos</button>
                 )}
               </div>
               {conceptOpts.length === 0 && concepts.length > 0 && <span class="muted">No hay conceptos de este tipo. Crealos en Ajustes.</span>}
@@ -452,35 +485,35 @@ export function Cargar({ editId }: { editId: number | null }) {
           </label>
         )}
 
+        {kind === "gasto" && (
+          <div class="field">
+            <label class="check">
+              <input type="checkbox" checked={shareOn} onChange={(x) => setShareOn(x.currentTarget.checked)} /> Compartido: cuenta solo mi parte
+            </label>
+            {shareOn && (
+              <>
+                <div class="row">
+                  <div class="seg" role="group" aria-label="Mi parte en">
+                    <button type="button" aria-pressed={shareMode === "pct"} onClick={() => (setShareMode("pct"), setShareText("50"))}>%</button>
+                    <button type="button" aria-pressed={shareMode === "amount"} onClick={() => (setShareMode("amount"), setShareText(""))}>Monto</button>
+                  </div>
+                  <label>
+                    <span class="sr-only">Mi parte</span>
+                    <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => (shareMode === "amount" ? onAmountInput(x, shareText, setShareText) : setShareText(x.currentTarget.value))} {...enterKey()} {...invalid("parte")} />
+                  </label>
+                </div>
+                {errOf("parte")}
+                {myShare !== null && <p class="muted hint" aria-live="polite">Tu parte: {formatMoney(myShare, cur)}</p>}
+              </>
+            )}
+          </div>
+        )}
+
         <details class="more" open={more} onToggle={(x) => setMore((x.currentTarget as HTMLDetailsElement).open)}>
           <summary>
             Más opciones
             {extras.length > 0 && <span class="muted" style={{ marginLeft: 6 }}>· {extras.join(" · ")}</span>}
           </summary>
-
-          {kind === "gasto" && (
-            <div class="field">
-              <label class="check">
-                <input type="checkbox" checked={shareOn} onChange={(x) => setShareOn(x.currentTarget.checked)} /> Compartido: cuenta solo mi parte
-              </label>
-              {shareOn && (
-                <>
-                  <div class="row">
-                    <div class="seg" role="group" aria-label="Mi parte en">
-                      <button type="button" aria-pressed={shareMode === "pct"} onClick={() => (setShareMode("pct"), setShareText("50"))}>%</button>
-                      <button type="button" aria-pressed={shareMode === "amount"} onClick={() => (setShareMode("amount"), setShareText(""))}>Monto</button>
-                    </div>
-                    <label>
-                      <span class="sr-only">Mi parte</span>
-                      <input id="parte" class="input" inputMode="decimal" value={shareText} placeholder={shareMode === "pct" ? "50" : "0"} onInput={(x) => (shareMode === "amount" ? onAmountInput(x, shareText, setShareText) : setShareText(x.currentTarget.value))} {...enterKey()} {...invalid("parte")} />
-                    </label>
-                  </div>
-                  {errOf("parte")}
-                  {myShare !== null && <p class="muted hint" aria-live="polite">Tu parte: {formatMoney(myShare, cur)}</p>}
-                </>
-              )}
-            </div>
-          )}
 
           {!e && !(isCard && installments > 1) && (
             <div class="field">
@@ -518,14 +551,31 @@ export function Cargar({ editId }: { editId: number | null }) {
           ))}
         </details>
 
-        <SaveBar error={error} busy={busy} label="Guardar">
-          {e && <button type="button" class="btn danger" disabled={busy} onClick={remove}>Borrar</button>}
+        <SaveBar error={error} busy={!!busy} saving={busy === "save"} label="Guardar">
+          {e ? (
+            <button type="button" class="btn danger" disabled={!!busy} onClick={remove}>Borrar</button>
+          ) : (
+            <button type="button" class="btn secondary" disabled={!!busy} onClick={() => save(true)}>{busy === "again" ? "Guardando…" : "Guardar y otro"}</button>
+          )}
         </SaveBar>
       </form>
       )}
 
-      {picking && (
-        <Sheet title="Concepto" onClose={() => setPicking(false)}>
+      {(picking === "cuenta" || picking === "hacia") && (
+        <Sheet title="Cuenta" onClose={() => setPicking("")}>
+          <ul class="pick">
+            {(picking === "cuenta" ? usable(kind) : toOpts).map((a) => (
+              <li key={a.id}>
+                <button type="button" aria-pressed={String(a.id) === (picking === "cuenta" ? accountId : toAccountId)} onClick={() => ((picking === "cuenta" ? chooseAccount : setToAccountId)(String(a.id)), setPicking(""))}>{a.name}</button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" class="btn secondary block" onClick={() => setPicking("")}>Cerrar</button>
+        </Sheet>
+      )}
+
+      {picking === "concepto" && (
+        <Sheet title="Concepto" onClose={() => setPicking("")}>
           <label class="field">
             <span class="sr-only">Buscar concepto</span>
             <input class="input" type="search" placeholder="Buscar" value={query} onInput={(x) => setQuery(x.currentTarget.value)} {...enterKey()} />
@@ -533,12 +583,12 @@ export function Cargar({ editId }: { editId: number | null }) {
           <ul class="pick">
             {filtered.map((c) => (
               <li key={c.id}>
-                <button type="button" aria-pressed={String(c.id) === conceptId} onClick={() => (pickConcept(String(c.id)), setPicking(false))}>{conceptLabel(c)}</button>
+                <button type="button" aria-pressed={String(c.id) === conceptId} onClick={() => (setConceptId(String(c.id)), setPicking(""))}>{conceptLabel(c)}</button>
               </li>
             ))}
             {filtered.length === 0 && <li class="muted">Sin resultados.</li>}
           </ul>
-          <button type="button" class="btn secondary block" onClick={() => setPicking(false)}>Cerrar</button>
+          <button type="button" class="btn secondary block" onClick={() => setPicking("")}>Cerrar</button>
         </Sheet>
       )}
     </main>

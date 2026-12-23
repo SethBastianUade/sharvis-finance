@@ -256,3 +256,17 @@ export function currentAndNext<S extends { status: StatementStatus; line: { cash
   if (at < 0) return [null, null];
   return [list[at]!, list[at + 1] ?? null];
 }
+
+/** What Inicio lists: overdue lines first, then the next payments still to make. */
+export function comingUp<L extends Pick<Line, "pending" | "effectCents">>(due: { overdue: L[]; days: { lines: L[] }[] }, n = 3): { overdue: L[]; next: L[] } {
+  return { overdue: due.overdue, next: due.days.flatMap((d) => d.lines).filter((l) => l.pending && l.effectCents < 0).slice(0, n) };
+}
+
+/** What still has to be paid from today through today + days, overdue apart. Positive cents. */
+export function outWithin(due: { days: { date: IsoDate; lines: Pick<Line, "pending" | "effectCents">[] }[] }, today: IsoDate, days = 7): number {
+  const last = addDays(today, days);
+  return due.days
+    .filter((d) => d.date >= today && d.date <= last)
+    .flatMap((d) => d.lines)
+    .reduce((sum, l) => (l.pending && l.effectCents < 0 ? sum - l.effectCents : sum), 0);
+}

@@ -122,7 +122,7 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .month-nav .icon-btn:disabled { opacity: .4; cursor: default; }
 .month-today[hidden] { display: inline-block; visibility: hidden; }
 .month-label { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; text-align: center; white-space: nowrap; color: var(--ink); }
-.month-today { position: absolute; right: 44px; top: 4px; min-height: 36px; padding: 0 9px; border: 1px solid var(--control); border-radius: 999px; background: transparent; color: var(--accent-2); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
+.month-today { position: absolute; right: 44px; top: 0; min-height: var(--tap); padding: 0 9px; border: 1px solid var(--control); border-radius: 999px; background: transparent; color: var(--accent-2); font-size: var(--fs-small); font-weight: 500; cursor: pointer; }
 @container (max-width: 329px) { .month-label { font-size: 16px; } .month-today { right: 36px; padding: 0 6px; border-color: transparent; } }
 .real-chip { display: inline-flex; align-items: center; min-height: 32px; margin-top: 10px; padding: 0 12px; border-radius: 999px; background: rgba(169, 189, 230, 0.12); color: var(--accent-2); font-size: var(--fs-small); text-decoration: none; }
 
@@ -162,9 +162,13 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 /* Inicio has no title: the carousel starts at the top (below the notch) and gets the title's height. */
 .screen.home { padding-top: env(safe-area-inset-top); }
 .home .hero { margin-top: 0; height: calc(clamp(300px, 42svh, 400px) + 72px); }
-/* "Ver →" under the front card: the card itself opens on tap; this makes it visible and reachable by keyboard. */
+/* Under the carousel: position dots on the left, where the front card leads on the right (also by keyboard). */
+.hero-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: var(--tap); margin-top: 4px; }
+.dots { display: flex; gap: 6px; }
+.dots > span { width: 6px; height: 6px; border-radius: 3px; background: var(--control); }
+.dots > span.on { width: 18px; background: var(--accent-2); }
 .hero-cta {
-  display: flex; width: max-content; margin: 4px auto 0; align-items: center; gap: 6px;
+  display: flex; width: max-content; align-items: center; gap: 6px;
   min-height: var(--tap); padding: 0 18px; border: 1px solid var(--control); border-radius: 999px;
   background: rgba(4, 6, 11, 0.55); backdrop-filter: blur(6px); color: var(--accent-2);
   font-size: var(--fs-small); font-weight: 500;
@@ -236,6 +240,7 @@ dialog::backdrop { background: rgba(1, 3, 10, .7); backdrop-filter: blur(3px); }
 /* Inicio */
 .kpis { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); }
 .kpis li { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.kpis li:nth-child(odd) { padding-right: 8px; }
 .kpis li:nth-child(even) { padding-left: 16px; border-left: 1px solid var(--line); }
 .kpis li:last-child:nth-child(odd) { grid-column: 1 / -1; border-bottom: 0; }
 .kpis strong { display: block; white-space: nowrap; font-size: var(--fs-body); font-weight: 500; margin: 4px 0; }
@@ -245,6 +250,9 @@ dialog::backdrop { background: rgba(1, 3, 10, .7); backdrop-filter: blur(3px); }
 .bar > span { display: block; height: 100%; background: #6f93f0; border-radius: 4px; }
 .bars li:has(> .bar-row) { padding: 0; }
 .item.bar-row { display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: baseline; align-content: center; }
+.home .item.bar-row { min-height: var(--tap); }
+.home a.bar-row .title { color: var(--accent-2); }
+.home .day-head a.link { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 details > summary, details > summary.sub { cursor: pointer; min-height: var(--tap); display: flex; align-items: center; color: var(--accent-2); font-weight: 500; list-style: none; }
 details > summary::-webkit-details-marker { display: none; }
 details > summary::after { content: "↓"; margin-left: 6px; }
@@ -276,7 +284,6 @@ details.settings[open] { padding-bottom: 16px; }
 .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .day-head .sub { white-space: nowrap; }
 .overdue h2 { color: var(--neg); font-size: var(--fs-h2); font-weight: 600; letter-spacing: -0.015em; text-transform: none; }
-/* "Omitido · Deshacer" above the bottom nav. */
 /* Cargar: no nav; the save bar sticks to the bottom instead. */
 .screen.entry { padding-bottom: var(--kb, 0px); display: flex; flex-direction: column; } /* --kb: keyboard height, set by useKeyboard */
 /* a short form still keeps Guardar at the bottom of the screen, where the thumb is */
@@ -294,21 +301,29 @@ details.more > summary { color: var(--ink); }
 .savebar {
   position: sticky; bottom: var(--kb, 0px); z-index: 4; margin: auto calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
   background: #080d18; border-top: 1px solid var(--line);
-  display: flex; flex-wrap: wrap; gap: 10px;
+  display: flex; flex-wrap: wrap; gap: 8px;
 }
 .kb-open .savebar { padding-bottom: 12px; } /* the keyboard already covers the home-indicator area */
-.savebar .btn { flex: 1 1 0; min-height: var(--tap); }
+/* sized by their label so "Listo · Guardar y otro · Guardar" share one row at 320px; wraps whole buttons if not */
+.savebar .btn { flex: 1 1 auto; min-height: var(--tap); padding: 0 10px; white-space: nowrap; }
 .savebar .btn.grow { flex-grow: 2; }
-.savebar .link { padding: 0 12px; }
+.savebar .link { padding: 0 6px; }
+.entry .chips.wrap .chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .savebar .error { flex: 1 0 100%; margin: 0; }
 .pick { list-style: none; margin: 12px 0 0; padding: 0; max-height: 55dvh; overflow: auto; }
 .pick button { width: 100%; min-height: var(--tap); text-align: left; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font-size: var(--fs-body); cursor: pointer; padding: 0 4px; }
 .pick button[aria-pressed="true"] { color: var(--accent-2); }
 .pick .muted { padding: 12px 4px; }
 .toast-wrap { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 0 var(--gutter); z-index: 6; pointer-events: none; }
-.toast { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 8px 4px 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); pointer-events: auto; }
-/* A screen's own toast (Agenda's undo) keeps the bottom slot; the app's notice moves above it. */
-main:has(.toast) ~ .toast-wrap { bottom: calc(146px + env(safe-area-inset-bottom)); }
+.toast { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 4px 8px 4px 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); pointer-events: auto; }
+.toast svg, .toast .link { flex: none; }
+/* two lines so the names stay readable at 320px; the amount comes first, so it is never the part cut */
+.toast-text { font-size: var(--fs-small); display: -webkit-box;-webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* on Cargar it sits above the save bar (taller while it shows an error) and the keyboard */
+main.entry ~ .toast-wrap { bottom: calc(var(--kb, 0px) + 86px + env(safe-area-inset-bottom)); }
+main.entry:has(.savebar .error) ~ .toast-wrap { bottom: calc(var(--kb, 0px) + 120px + env(safe-area-inset-bottom)); }
+.kb-open main.entry ~ .toast-wrap { bottom: calc(var(--kb, 0px) + 86px); }
+.kb-open main.entry:has(.savebar .error) ~ .toast-wrap { bottom: calc(var(--kb, 0px) + 120px); }
 .week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
 .week strong { display: block; font-size: var(--fs-body); font-weight: 500; margin-top: 2px; white-space: nowrap; }
 .week > :last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 10px; }

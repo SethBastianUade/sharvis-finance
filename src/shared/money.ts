@@ -42,7 +42,8 @@ const cents2 = new Intl.NumberFormat("es-AR", { minimumFractionDigits: 2, maximu
 
 /** 1850050 → "$ 18.500,50", 150000 → "$ 1.500"; negative values get a minus sign. `round` drops the cents (lists and totals). */
 export function formatMoney(cents: number, currency: "ARS" | "USD" = "ARS", round = false): string {
-  const v = round ? Math.round(cents / 100) * 100 : cents;
+  // half a peso rounds away from zero, so a debt and its negation read the same
+  const v = round ? Math.sign(cents) * Math.round(Math.abs(cents) / 100) * 100 : cents;
   const sign = v < 0 ? "− " : "";
   return `${sign}${currency === "USD" ? "US$" : "$"} ${(v % 100 ? cents2 : whole).format(Math.abs(v) / 100)}`;
 }

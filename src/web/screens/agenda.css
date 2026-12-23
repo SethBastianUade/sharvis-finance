@@ -21,7 +21,7 @@
 /* Day headings are h3 under the month h2; same look the h2 had (styles.css .day h2). */
 .day h3 {
   margin: 0 0 6px; font-variant-numeric: tabular-nums;
-  font-size: var(--fs-small); font-weight: 500; color: var(--ink); text-transform: lowercase; letter-spacing: 0;
+  font-size: var(--fs-small); font-weight: 500; color: var(--ink); letter-spacing: 0;
 }
 
 /* Semanas: the selected month as a prominent title between the arrows. */
@@ -32,7 +32,21 @@
 .ag-range { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
 .ag-range .btn { min-height: 44px; border-radius: 999px; padding: 0 16px; font-size: var(--fs-small); font-weight: 500; color: var(--accent-2); }
 .ag-range .link { min-height: 44px; padding: 0 4px; }
+/* "Ya pasó" and "Omitidos" start a new part of the page, as far apart as two months. */
+.ag-range + .card { margin-top: 36px; }
+/* h2 for the heading order; it looks like any summary. */
+.card > summary h2 { margin: 0; font: inherit; color: inherit; letter-spacing: normal; }
 /* Days that already happened read quieter than what is still coming; today stands out. */
 .day.done .title { color: var(--label); }
 .day.done h3, .ag-past .day h3 { color: var(--muted); }
 .day.today h3 { font-weight: 600; }
+
+/* Vencimientos totals: both figures stay level when one label wraps or has the overdue line under it. */
+.ag-top > div { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; }
+/* The visible "Pagar / Cobrar / Confirmar" on a pending row; the whole row is the button. */
+.ag-act {
+  display: flex; align-items: center; width: max-content; height: 28px; margin: 4px 0 0 auto; padding: 0 12px;
+  border: 1px solid var(--control); border-radius: var(--r-sm); color: var(--accent-2); font-size: var(--fs-small); font-weight: 500;
+}
+/* The pill makes the right column taller: align from the top so amount and title share a line. */
+.item:has(.ag-act) { align-items: flex-start; }

@@ -4,9 +4,9 @@ import { useEffect, useState } from "preact/hooks";
 import { Sheet } from "../components/Sheet";
 import { MonthNav } from "../components/MonthNav";
 import { StatementSheet, rowTitle } from "../components/StatementSheet";
-import { addMonth, monthRange } from "../../shared/dates";
-import { currentMonth } from "../../shared/agenda";
-import { navigate, usePath } from "../router";
+import { addDays, addMonth, monthRange } from "../../shared/dates";
+import { currentMonth, outWithin } from "../../shared/agenda";
+import { flash, navigate, usePath } from "../router";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
 import { onAmountInput } from "../amountInput";
@@ -22,8 +22,21 @@ const monthName = (ym: string) => `${MONTH_NAMES[Number(ym.slice(5, 7)) - 1]} ${
 const wholeMoney = (c: number) => formatMoney(c, "ARS", true);
 const lastDay = (ym: string) => shortDate(monthRange(ym).to);
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
-const dayLabel = (iso: string, today: string) =>
-  iso === today ? "Hoy" : new Date(`${iso}T12:00:00`).toLocaleDateString("es-AR", { weekday: "short", day: "numeric", month: "short" });
+const monthWord = (ym: string) => MONTH_NAMES[Number(ym.slice(5, 7)) - 1]!.toLowerCase();
+const weekdayDay = (iso: string) => `${new Date(`${iso}T12:00:00`).toLocaleDateString("es-AR", { weekday: "long" })} ${Number(iso.slice(8))}`;
+/** No month: the sticky month header is right above. */
+const dayLabel = (iso: string, today: string) => {
+  const day = weekdayDay(iso);
+  if (iso === today) return `Hoy, ${day}`;
+  return iso === addDays(today, 1) ? `Mañana, ${day}` : day[0]!.toUpperCase() + day.slice(1);
+};
+/** What confirming a pending line is called, on its row and in the sheet. */
+const action = (line: Line) => {
+  const kind = line.rows[0]!.kind;
+  if (line.type === "statement" || kind === "gasto") return "Pagar";
+  return kind === "ingreso" ? "Cobrar" : "Confirmar";
+};
+const DONE_LABEL = { Pagar: "Marcar pagado", Cobrar: "Marcar cobrado", Confirmar: "Confirmar" };
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 
 // Remembered across screens, like the other tabs.
@@ -39,18 +52,12 @@ export function Agenda() {
   const names = new Map(accounts.map((a) => [a.id, a.name]));
   const onOpen = (line: Line, today: string) => setOpen({ line, today });
   const done = () => (setOpen(null), setVersion((v) => v + 1));
-  // After Omitir: "Omitido", with Deshacer when the server says the month can come back.
-  const [toast, setToast] = useState<{ text: string; undo: SkipRef | null } | null>(null);
-  useEffect(() => {
-    if (!toast) return;
-    const t = setTimeout(() => setToast(null), 6000);
-    return () => clearTimeout(t);
-  }, [toast]);
-  const skipped = (undo: SkipRef | null) => (done(), setToast({ text: "Omitido", undo }));
+  const skipped = (ref: SkipRef | null) => (done(), flash("Omitido", ref ? () => unskip(ref) : undefined));
+  // Deshacer from the Omitidos list.
   const undo = (k: SkipRef) =>
     unskip(k).then(
-      () => (setToast(null), setVersion((v) => v + 1)),
-      (e) => setToast({ text: errText(e), undo: null }),
+      () => setVersion((v) => v + 1),
+      (e) => flash(errText(e)),
     );
 
   return (
@@ -65,14 +72,6 @@ export function Agenda() {
       {tab === "due" ? <Vencimientos key={version} names={names} onOpen={onOpen} onUndo={undo} /> : <Semanas key={version} names={names} onOpen={onOpen} />}
       {open && open.line.type === "statement" && <StatementSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} />}
       {open && open.line.type === "movement" && <ConfirmSheet {...open} accounts={accounts} names={names} onClose={() => setOpen(null)} onDone={done} onSkipped={skipped} />}
-      <div class="toast-wrap" role="status" aria-live="polite">
-        {toast && (
-          <div class="toast">
-            <span class="grow">{toast.text}</span>
-            {toast.undo && <button class="link" onClick={() => undo(toast.undo!)}>Deshacer</button>}
-          </div>
-        )}
-      </div>
     </main>
   );
 }
@@ -121,6 +120,7 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
           {v > 0 ? "+ " : ""}{formatMoney(v === 0 ? (statement ? line.totalCents ?? r.amountCents : r.amountCents) : v)}
         </span>
         <Badges line={line} />
+        {line.pending && <span class="ag-act">{action(line)}</span>}
       </span>
     </>
   );
@@ -131,7 +131,7 @@ function LineItem({ line, today, names, onOpen }: { line: Line; today: string; n
     return <button class="item" onClick={() => navigate(`/cargar/${r.id}`, m)} aria-label={`${title}, pagado por adelantado, editar`}>{body}</button>;
   }
   return statement || line.pending ? (
-    <button class="item" onClick={() => onOpen(line, today)} aria-label={`${title}, ${line.pending ? "confirmar u omitir" : "ver detalle"}`}>{body}</button>
+    <button class="item" onClick={() => onOpen(line, today)} aria-label={`${title}, ${!line.pending ? "ver detalle" : statement ? "pagar o ver detalle" : `${action(line).toLowerCase()} u omitir`}`}>{body}</button>
   ) : (
     <div class="item" style={{ cursor: "default" }}>{body}</div>
   );
@@ -192,7 +192,6 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   if (!due || !curHist)
     return (
       <Loading>
-        <div class="ag-range"><span class="btn secondary" style={{ display: "inline-flex", alignItems: "center" }}><Sk w={120} /></span></div>
         <SkTotals n={2} />
         <MonthSk />
       </Loading>
@@ -202,43 +201,39 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
   const lastShown = due.until.slice(0, 7);
   const firstShown = desde && desde < t.slice(0, 7) ? desde : t.slice(0, 7);
   const expanded = (desde && desde < t.slice(0, 7)) || (hasta && hasta > addMonth(t.slice(0, 7), 1));
+  const upcoming = month.days.filter((d) => d.date >= t);
+  const earlier = month.days.filter((d) => d.date < t);
+  const monthDay = (d: (typeof month.days)[number]) => (
+    <section class={`day${d.done ? " done" : ""}${d.date === t ? " today" : ""}`} key={d.date}>
+      <div class="day-head">
+        <h3>{d.done && <span aria-hidden="true">✓ </span>}{dayLabel(d.date, t)}</h3>
+        <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
+          Saldo {wholeMoney(d.balanceCents)}
+          {d.date === due.firstNegative && <span class="badge red">negativo</span>}
+        </span>
+      </div>
+      <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+    </section>
+  );
   return (
     <>
-      <div class="ag-range">
-        <button class="btn secondary" onClick={() => setRange(addMonth(firstShown, -1), hasta)}>‹ Ver {monthName(addMonth(firstShown, -1)).toLowerCase()}</button>
-        {expanded && <button class="link" onClick={() => setRange(null, null)}>Volver a hoy</button>}
-      </div>
-      {desde && desde < (past[0]?.month ?? cur!) && <Loading><MonthSk /></Loading>}
-      {past.filter((h) => h.month !== cur).map((h) => (
-        <section class="ag-month ag-past" key={h.month} aria-labelledby={`p-${h.month}`}>
-          <header class="ag-month-head">
-            <h2 id={`p-${h.month}`}>{monthName(h.month)}</h2>
-            <p class="ag-month-sum">
-              <span>Entró <b class="pos">{wholeMoney(h.inCents)}</b></span>
-              <span>Salió <b>{wholeMoney(h.outCents)}</b></span>
-              <span>Saldo al {lastDay(h.month)} <b class={h.endCents < 0 ? "neg" : undefined}>{wholeMoney(h.endCents)}</b></span>
-            </p>
-          </header>
-          {h.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos.</p>}
-          {h.days.map((d) => (
-            <section class="day" key={d.date}>
-              <div class="day-head">
-                <h3>{dayLabel(d.date, t)}</h3>
-                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>Saldo {wholeMoney(d.balanceCents)}</span>
-              </div>
-              <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
-            </section>
-          ))}
-        </section>
-      ))}
-
-      <div class="totals">
+      <div class="totals ag-top">
         <div><span class="muted">Disponible hoy</span><strong class={due.openingCents < 0 ? "neg" : undefined}>{wholeMoney(due.openingCents)}</strong></div>
-        <div><span class="muted">Saldo al {shortDate(due.until)}</span><strong class={due.endCents < 0 ? "neg" : undefined}>{wholeMoney(due.endCents)}</strong></div>
+        <div>
+          <span class="muted">{"Sale en los próximos 7\u00a0días"}</span>
+          <strong>{wholeMoney(outWithin(due, t))}</strong>
+          {due.overdue.length > 0 && due.pendienteCents < 0 && <span class="sub neg">más {wholeMoney(-due.pendienteCents)} vencido</span>}
+        </div>
       </div>
       {due.firstNegative && (
         <p class="error" role="status" style={{ marginTop: 10 }}>
-          {due.firstNegative === "vencidos" ? "Con lo vencido ya quedás en negativo." : `El ${dayLabel(due.firstNegative, t).toLowerCase()} quedás en negativo.`}
+          {due.firstNegative === "vencidos"
+            ? "Con lo vencido ya quedás en negativo."
+            : due.firstNegative === t
+              ? "Hoy quedás en negativo."
+              : due.firstNegative === addDays(t, 1)
+                ? "Mañana quedás en negativo."
+                : `El ${weekdayDay(due.firstNegative)} de ${monthWord(due.firstNegative)} quedás en negativo.`}
         </p>
       )}
 
@@ -248,7 +243,7 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
             <h2 id="vencidos">Vencido</h2>
             <span class="money neg">{wholeMoney(due.pendienteCents)}</span>
           </div>
-          <p class="muted" style={{ margin: "0 0 6px" }}>Todavía no están en tu saldo. Confirmá o reprogramá cada uno.</p>
+          <p class="muted" style={{ margin: "0 0 6px" }}>Todavía no están en tu saldo. Marcá cada uno como pagado o cobrado, u omitilo.</p>
           <Lines lines={due.overdue} today={t} names={names} onOpen={onOpen} />
         </section>
       )}
@@ -262,19 +257,8 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
             <span>Saldo al {lastDay(cur!)} <b class={month.endCents < 0 ? "neg" : undefined}>{wholeMoney(month.endCents)}</b></span>
           </p>
         </header>
-        {month.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos este mes.</p>}
-        {month.days.map((d) => (
-          <section class={`day${d.done ? " done" : ""}${d.date === t ? " today" : ""}`} key={d.date}>
-            <div class="day-head">
-              <h3>{d.done && <span aria-hidden="true">✓ </span>}{dayLabel(d.date, t)}</h3>
-              <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>
-                Saldo {wholeMoney(d.balanceCents)}
-                {d.date === due.firstNegative && <span class="badge red">negativo</span>}
-              </span>
-            </div>
-            <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
-          </section>
-        ))}
+        {upcoming.length === 0 && <p class="muted" style={{ marginTop: 12 }}>No queda nada por vencer en {monthWord(cur!)}.</p>}
+        {upcoming.map(monthDay)}
       </section>
 
       {byMonth(due.days.filter((d) => !d.date.startsWith(cur!))).map((m) => (
@@ -301,10 +285,45 @@ function Vencimientos({ names, onOpen, onUndo }: { names: Names; onOpen: OnOpen;
           ))}
         </section>
       ))}
-      {due.days.length === 0 && due.overdue.length === 0 && month.days.length > 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
+      {due.days.length === 0 && due.overdue.length === 0 && upcoming.length > 0 && <p class="muted" style={{ marginTop: 24, textAlign: "center" }}>Nada vence hasta el {shortDate(due.until)}.</p>}
       {hasta && hasta > lastShown && <Loading><MonthSk /></Loading>}
       <div class="ag-range">
-        <button class="btn secondary" onClick={() => setRange(desde, addMonth(lastShown, 1))}>Ver {monthName(addMonth(lastShown, 1)).toLowerCase()} ›</button>
+        <button class="btn secondary" onClick={() => setRange(desde, addMonth(lastShown, 1))}>Ver {monthWord(addMonth(lastShown, 1))} ›</button>
+      </div>
+
+      {earlier.length > 0 && (
+        <details class="card">
+          <summary><h2>Ya pasó en {monthWord(cur!)} ({earlier.length} {earlier.length === 1 ? "día" : "días"})</h2></summary>
+          {earlier.map(monthDay)}
+        </details>
+      )}
+      {past.filter((h) => h.month !== cur).reverse().map((h) => (
+        <section class="ag-month ag-past" key={h.month} aria-labelledby={`p-${h.month}`}>
+          <header class="ag-month-head">
+            <h2 id={`p-${h.month}`}>{monthName(h.month)}</h2>
+            <p class="ag-month-sum">
+              <span>Entró <b class="pos">{wholeMoney(h.inCents)}</b></span>
+              <span>Salió <b>{wholeMoney(h.outCents)}</b></span>
+              <span>Saldo al {lastDay(h.month)} <b class={h.endCents < 0 ? "neg" : undefined}>{wholeMoney(h.endCents)}</b></span>
+            </p>
+          </header>
+          {h.days.length === 0 && <p class="muted" style={{ marginTop: 12 }}>Sin movimientos.</p>}
+          {h.days.map((d) => (
+            <section class="day" key={d.date}>
+              <div class="day-head">
+                <h3>{dayLabel(d.date, t)}</h3>
+                <span class={`sub ${d.balanceCents < 0 ? "neg" : ""}`}>Saldo {wholeMoney(d.balanceCents)}</span>
+              </div>
+              <Lines lines={d.lines} today={t} names={names} onOpen={onOpen} />
+            </section>
+          ))}
+        </section>
+      ))}
+      {desde && desde < (past[0]?.month ?? cur!) && <Loading><MonthSk /></Loading>}
+      <div class="ag-range">
+        <button class="btn secondary" onClick={() => setRange(addMonth(firstShown, -1), hasta)}>‹ Ver {monthWord(addMonth(firstShown, -1))}</button>
+        {/* this button sits at the end of the page: going back to today also means going back up */}
+        {expanded && <button class="link" onClick={() => (setRange(null, null), scrollTo(0, 0))}>Volver a hoy</button>}
       </div>
 
       {due.skipped.length > 0 && (
@@ -464,7 +483,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
         {error && <p class="error" role="alert">{error}</p>}
         <div class="row" style={{ marginTop: 20 }}>
           <button type="button" class="btn danger" disabled={busy} onClick={skip}>Omitir</button>
-          <button class="btn" disabled={busy}>Confirmar</button>
+          <button class="btn" style={{ padding: "0 8px", whiteSpace: "nowrap" }} disabled={busy}>{DONE_LABEL[action(line)]}</button>
         </div>
         <button type="button" class="link" style={{ width: "100%", marginTop: 4 }} onClick={onClose}>Cancelar</button>
       </form>

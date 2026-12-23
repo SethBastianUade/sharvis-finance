@@ -6,7 +6,10 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   const ref = useRef<HTMLDialogElement>(null);
   const typed = useRef(false);
   useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
     ref.current?.showModal();
+    // Callers close by unmounting, which skips the dialog's own focus return; this runs once it is out of the DOM.
+    return () => opener?.focus({ preventScroll: true });
   }, []);
   const mayClose = () => !typed.current || confirm("¿Descartar lo que escribiste?");
   // Only this sheet's own form counts: a picker nested in it has its own dialog, and its search box is not data.
