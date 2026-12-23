@@ -1,5 +1,6 @@
 // Balances, monthly summary and the 12-month projection. Pure functions over rows already read from D1.
-// shortcut: everything here is ARS only (USD rows are skipped); add per-currency totals plus an exchange rate when USD accounts matter.
+// shortcut: totals, buckets and summaries are ARS only; a USD account gets just its own balance (byAccountForeign). Add an
+// exchange rate when dollars must count in the totals.
 import { addMonth, addMonths, type IsoDate } from "./dates.ts";
 
 export const BUCKET_NAMES = ["disponible", "invertido", "prestado"] as const;
@@ -34,14 +35,19 @@ export interface SummaryRow extends FlowRow {
   appliesNextMonth: boolean;
 }
 
-export type Balances = { byAccount: Record<number, number>; byBucket: Record<Bucket, number> };
+/** byAccount and byBucket are pesos only; byAccountForeign is each non-ARS account's balance in its own currency. */
+export type Balances = { byAccount: Record<number, number>; byAccountForeign: Record<number, number>; byBucket: Record<Bucket, number> };
 
 /**
  * Signed amounts a movement adds to each account. A card is a liability: its purchases lower its own balance (the
  * debt grows) and never touch a money account; a statement payment is a transfer that moves money to the card.
  */
 export function effects(m: FlowRow): [number, number][] {
-  if (m.currency !== "ARS") return [];
+  return m.currency === "ARS" ? signed(m) : [];
+}
+
+/** The sign rules, in whatever currency the row is. */
+function signed(m: FlowRow): [number, number][] {
   switch (m.kind) {
     case "gasto":
       return [[m.accountId, -m.amountCents]];
@@ -87,14 +93,20 @@ export function statements(rows: (FlowRow & { cashDate: IsoDate })[], accounts: 
 export function balances(rows: FlowRow[], accounts: AccountRow[]): Balances {
   const map = new Map(accounts.map((a) => [a.id, a]));
   const byAccount: Record<number, number> = {};
+  const byAccountForeign: Record<number, number> = {};
   const byBucket: Record<Bucket, number> = { disponible: 0, invertido: 0, prestado: 0 };
+  for (const r of rows)
+    if (r.currency !== "ARS")
+      for (const [id, delta] of signed(r)) {
+        if (map.get(id)?.currency === r.currency) byAccountForeign[id] = (byAccountForeign[id] ?? 0) + delta;
+      }
   for (const r of rows)
     for (const [id, delta] of effects(r)) {
       byAccount[id] = (byAccount[id] ?? 0) + delta;
       const b = map.get(id)?.bucket as Bucket | undefined;
       if (b && b in byBucket) byBucket[b] += delta;
     }
-  return { byAccount, byBucket };
+  return { byAccount, byAccountForeign, byBucket };
 }
 
 /** A stored row of a monthly series that can still have virtual occurrences (endless, or cut with gaps left). */

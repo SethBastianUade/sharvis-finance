@@ -334,7 +334,9 @@ export const summaryRoutes = new Hono<AppEnv>()
     });
     const accountList = ctx.accs
       .filter((a) => a.kind !== "tarjeta" && a.active)
-      .map((a) => ({ id: a.id, name: a.name, kind: a.kind, bucket: a.bucket, currency: a.currency, balanceCents: bal.byAccount[a.id] ?? 0 }));
+      .map((a) => ({ id: a.id, name: a.name, kind: a.kind, bucket: a.bucket, currency: a.currency, balanceCents: (a.currency === "ARS" ? bal.byAccount : bal.byAccountForeign)[a.id] ?? 0,
+        // A dollar account's positions are valued in pesos and do count in the totals.
+        ...(a.currency !== "ARS" && bal.byAccount[a.id] ? { investedCents: bal.byAccount[a.id] } : {}) }));
     return c.json({
       accounts: accountList,
       cards: cardList,

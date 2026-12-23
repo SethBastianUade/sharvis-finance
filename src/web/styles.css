@@ -121,6 +121,9 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
   font-weight: 500; background: transparent; cursor: pointer; color: var(--muted); padding: 0 4px;
 }
 .seg button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent-2); }
+/* Six labels of uneven length: columns follow the text and the row scrolls when even that does not fit. */
+.seg.fit { grid-auto-columns: auto; overflow-x: auto; }
+.seg.fit button { margin-bottom: 0; }
 
 .chips { display: flex; gap: 8px; overflow-x: auto; padding: 12px 0 2px; scrollbar-width: none; }
 .chip { flex: 0 0 auto; height: var(--tap); padding: 0 14px; border-radius: var(--r-sm); font-size: var(--fs-small); font-weight: 500; cursor: pointer; border: 1px solid var(--line-strong); background: transparent; color: var(--label); }
@@ -133,10 +136,10 @@ a.btn { display: inline-flex; align-items: center; justify-content: center; text
 .amount-fit > * { grid-area: 1 / 1; font-size: inherit; font-weight: 500; letter-spacing: -0.05em; padding: 0 2px; font-family: var(--font-num); }
 .amount-fit > span { visibility: hidden; white-space: pre; overflow: hidden; }
 /* letter-spacing repeated here: the figures rule (input[inputmode]) outranks .amount-fit > *, and a narrower input clipped the last digit */
-.amount input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: left; color: var(--ink); letter-spacing: -0.05em; }
-.amount input.neg { color: var(--neg); }
-.amount input.pos { color: var(--accent-2); }
-.amount input:focus { outline: none; }
+.amount-fit input { width: 100%; min-width: 0; border: 0; background: transparent; text-align: left; color: var(--ink); letter-spacing: -0.05em; }
+.amount-fit input.neg { color: var(--neg); }
+.amount-fit input.pos { color: var(--accent-2); }
+.amount-fit input:focus { outline: none; }
 .amount .cur { font-size: var(--fs-h2); color: var(--muted); }
 
 /* Inicio hero: the KPI carousel, edge to edge, about 42% of a phone screen so the summary shows above the fold. */
@@ -186,7 +189,7 @@ button.item:active { background: rgba(140, 170, 255, 0.05); }
 /* Bottom nav: dark glass, the + carries the carousel's numeral gradient and glow. */
 .nav {
   position: fixed; left: 0; right: 0; bottom: 0; max-width: 520px; margin: 0 auto; z-index: 5;
-  background: rgba(3, 6, 15, 0.86); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line);
+  background: rgba(3, 6, 15, 0.86); backdrop-filter: blur(16px); border-top: 1px solid var(--line);
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: center; padding: 6px 0 calc(10px + env(safe-area-inset-bottom));
 }
 .nav a { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: var(--fs-tiny); font-weight: 500; color: var(--muted); min-height: 48px; justify-content: center; }
@@ -255,7 +258,7 @@ details.more { margin: 16px 0 20px; border-top: 1px solid var(--line); }
 details.more > summary { color: var(--ink); }
 .savebar {
   position: sticky; bottom: var(--kb, 0px); z-index: 4; margin: auto calc(-1 * var(--gutter)) 0; padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
-  background: rgba(3, 6, 15, 0.9); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid var(--line);
+  background: rgba(3, 6, 15, 0.9); backdrop-filter: blur(16px); border-top: 1px solid var(--line);
   display: flex; flex-wrap: wrap; gap: 10px;
 }
 .kb-open .savebar { padding-bottom: 12px; } /* the keyboard already covers the home-indicator area */
@@ -268,6 +271,8 @@ details.more > summary { color: var(--ink); }
 .pick .muted { padding: 12px 4px; }
 .toast-wrap { position: fixed; left: 0; right: 0; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 0 var(--gutter); z-index: 6; pointer-events: none; }
 .toast { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 8px 4px 16px; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--surface-2); box-shadow: 0 8px 28px rgba(0, 0, 0, .5); pointer-events: auto; }
+/* A screen's own toast (Agenda's undo) keeps the bottom slot; the app's notice moves above it. */
+main:has(.toast) ~ .toast-wrap { bottom: calc(146px + env(safe-area-inset-bottom)); }
 .week { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; }
 .week strong { display: block; font-size: var(--fs-body); font-weight: 500; margin-top: 2px; white-space: nowrap; }
 .week > :last-child { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid var(--line); padding-top: 10px; }
@@ -288,7 +293,7 @@ details.more > summary { color: var(--ink); }
 .login { position: relative; min-height: 100dvh; display: grid; place-items: center; padding: 24px var(--gutter); }
 /* navy fallback when WebGL2 is missing; the shader paints over it */
 .shader-bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; background: radial-gradient(circle at 50% 50%, #101a31, var(--bg) 70%); }
-.login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+.login form { position: relative; width: 100%; max-width: 360px; padding: 28px 22px 24px; border-radius: var(--r-lg); background: rgba(4, 6, 11, 0.62); border: 1px solid var(--line); backdrop-filter: blur(14px); }
 .login h1 { font-size: var(--fs-display); letter-spacing: -0.02em; text-align: center; margin: 0 0 8px; }
 .pick-btn { text-align: left; cursor: pointer; }
 

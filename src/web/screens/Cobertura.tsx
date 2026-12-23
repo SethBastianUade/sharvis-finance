@@ -82,11 +82,11 @@ export function Cobertura() {
                     <span class="grow">
                       <span class="title">{long(m.month)}</span>
                       <span class="sub">
-                        <span class="num">+{formatMoney(m.ingresosCents)}</span> · <span class="num">−{formatMoney(m.essentialCents + m.cuotasCents)}</span>
+                        <span class="num" style={{ whiteSpace: "nowrap" }}>+{formatMoney(m.ingresosCents, "ARS", true)}</span> · <span class="num" style={{ whiteSpace: "nowrap" }}>−{formatMoney(m.essentialCents + m.cuotasCents, "ARS", true)}</span>
                         {m.cuotasCents > 0 ? " con cuotas" : ""}
                       </span>
                     </span>
-                    <span class={`money ${m.balanceCents < 0 ? "neg" : ""}`}>{formatMoney(m.balanceCents)}</span>
+                    <span class={`money ${m.balanceCents < 0 ? "neg" : ""}`}>{formatMoney(m.balanceCents, "ARS", true)}</span>
                   </div>
                 </li>
               ))}

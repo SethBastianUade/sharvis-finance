@@ -44,6 +44,24 @@ describe("balances", () => {
   });
 });
 
+describe("balances in dollars", () => {
+  it("keeps a USD account's own balance apart from the peso numbers", () => {
+    const usd = (o: Partial<SummaryRow>) => row({ accountId: 4, currency: "USD", myShareCents: null, ...o });
+    const b = balances(
+      [
+        usd({ kind: "ingreso", amountCents: 10_000 }),
+        usd({ amountCents: 1_500 }),
+        usd({ kind: "ajuste", amountCents: -500 }),
+        usd({ kind: "transfer", toAccountId: 6, amountCents: 2_000 }),
+      ],
+      [...accounts, { id: 6, kind: "broker", bucket: "invertido", currency: "USD", paysFromAccountId: null }],
+    );
+    expect(b.byAccountForeign).toEqual({ 4: 6_000, 6: 2_000 });
+    expect(b.byAccount).toEqual({});
+    expect(b.byBucket).toEqual({ disponible: 0, invertido: 0, prestado: 0 });
+  });
+});
+
 describe("statements", () => {
   it("nets refunds on the card and subtracts partial payments", () => {
     const rows = [

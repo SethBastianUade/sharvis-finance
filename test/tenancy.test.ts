@@ -68,6 +68,23 @@ describe("multi-tenant isolation", () => {
     expect((await call(b, "GET", "/agenda/due")).body.overdue ?? []).toEqual([]);
   });
 
+  it("shows a dollar account's balance in dollars and keeps it out of the peso totals", async () => {
+    const before = (await call(a, "GET", "/balances")).body;
+    const usd = (await call(a, "POST", "/accounts", { name: "Dólares", kind: "banco", bucket: "disponible", currency: "USD" })).body.id;
+    expect((await call(a, "POST", "/movements", { kind: "ajuste", date: "2026-12-01", accountId: usd, amountCents: 12_300 })).status).toBe(201);
+    const after = (await call(a, "GET", "/balances")).body;
+    expect(after.accounts.find((x: { id: number }) => x.id === usd).balanceCents).toBe(12_300);
+    expect(after.totalDisponibleCents).toBe(before.totalDisponibleCents);
+  });
+
+  it("reports a dollar account's positions in pesos, apart from its dollars", async () => {
+    const usd = (await call(a, "POST", "/accounts", { name: "Broker USD", kind: "broker", bucket: "invertido", currency: "USD" })).body.id;
+    const pos = { accountId: usd, type: "otro", ticker: "ABC", quantityE8: 100_000_000, avgPriceE6: 500_000_000, priceMode: "manual", manualPriceE6: 500_000_000, funding: { mode: "none" } };
+    expect((await call(a, "POST", "/investments", pos)).status).toBe(201);
+    const row = (await call(a, "GET", "/balances")).body.accounts.find((x: { id: number }) => x.id === usd);
+    expect(row).toMatchObject({ balanceCents: 0, investedCents: 50_000 });
+  });
+
   it("filters movements by group and by cash month, like the summary's drill-down", async () => {
     // A card purchase on Dec 5 is paid in January: by date it is December, by cash date January.
     await call(a, "POST", "/movements", { kind: "gasto", status: "real", date: "2026-12-05", accountId: card, conceptId: concept, amountCents: 700 });

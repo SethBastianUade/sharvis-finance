@@ -74,7 +74,7 @@ export interface Runway {
 }
 export type InflationAdjust = "none" | "gastos" | "ingresos" | "ambos";
 export interface Balances {
-  accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number }[];
+  accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number; investedCents?: number }[];
   cards: { id: number; name: string; debtCents: number; nextDueDate: string | null; nextDueCents: number; paysFromAccountId: number | null }[];
   buckets: { disponible: number; invertido: number; prestado: number };
   totalDisponibleCents: number;
@@ -198,6 +198,12 @@ let onUnauthorized = () => {};
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn);
 let onRetry = () => {};
 export const setRetryHandler = (fn: () => void) => (onRetry = fn);
+let onStale = (_stale: boolean) => {};
+/** Told when a cached screen could not be refreshed (true), or a later fetch or write made that moot (false). */
+export const setStaleHandler = (fn: (stale: boolean) => void) => (onStale = fn);
+let refreshes = 0;
+let failedAt = 0; // only a request started after the last failure clears the notice, not a sibling of the failed one
+const failed = new Set<string>(); // endpoints: opening some other uncached detail must not hide the notice
 /** Re-mounts the current screen, so it fetches again. */
 export const retry = () => onRetry();
 
@@ -210,6 +216,7 @@ let epoch = 0; // bumped on every clear: a response that started before it must 
 const storageKeys = () => Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)!);
 function clearCache() {
   epoch++;
+  onStale(false); // what is fetched from here on is fresh
   try {
     storageKeys().filter((k) => k.startsWith(CACHE_PREFIX)).forEach((k) => localStorage.removeItem(k));
   } catch { /* private mode: nothing was stored */ }
@@ -275,8 +282,24 @@ export async function api<T>(path: string, init?: { method?: string; body?: unkn
     else if (key && ep === epoch && user === cacheUser) writeCache(key, JSON.stringify(data));
     return data;
   });
-  if (!hit) return trackLatest(fetched, latest);
+  const endpoint = path.split("?")[0]!;
+  const started = ++refreshes;
+  if (!hit) {
+    fetched.then(() => ep === epoch && started > failedAt && failed.has(endpoint) && onStale(false), () => {});
+    return trackLatest(fetched, latest);
+  }
   const at = location.pathname + location.search;
+  const screen = location.pathname; // not the query: Gastos rewrites ?month= on the same screen
+  // A 401 or a write bumps the epoch, so neither shows the notice.
+  fetched.then(
+    () => ep === epoch && started > failedAt && onStale(false),
+    () => {
+      if (ep !== epoch || screen !== location.pathname) return;
+      failedAt = refreshes;
+      failed.add(endpoint);
+      onStale(true);
+    },
+  );
   // Same screen still open and not mid-edit (a form or sheet would be clobbered; the cache already holds the fresh
   // data for the next visit). Changed responses are applied together, 100 ms after the first, so the screen settles once.
   return staleThenable(hit.v as T, fetched, () => ep === epoch && at === location.pathname + location.search && !isEditing(location.pathname, document.activeElement?.tagName, !!document.querySelector("dialog[open]")), (run) => {

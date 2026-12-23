@@ -134,11 +134,18 @@ function Block({ title, groups, total, month, open, setOpen }: {
 /** Same month rule as the groups: by purchase date ("Consumiste"). */
 function GroupRows({ groupId, month }: { groupId: number; month: string }) {
   const [rows, setRows] = useState<Movement[] | null>(null);
+  const v = useRealView();
   const [error, setError] = useState("");
   useEffect(() => void api<Movement[]>(`/movements?month=${month}&kind=gasto&groupId=${groupId}`).then(setRows, (e) => setError(errText(e))), [groupId, month]);
   if (error) return <LoadError msg={error} />;
   if (!rows) return <Loading><SkList n={2} style={{ borderTop: 0 }} /></Loading>;
   if (rows.length === 0) return <p class="muted">Sin movimientos cargados (puede ser un gasto mensual todavía no confirmado).</p>;
+  // Converted as differences of the running total, so rounding never makes the rows miss the group's total.
+  let sum = 0;
+  const shown = (m: Movement) => {
+    const cents = m.myShareCents ?? m.amountCents;
+    return m.currency === "ARS" ? -v.c(sum, month) + v.c((sum += cents), month) : cents;
+  };
   return (
     <ul class="list sublist">
       {rows.map((m) => (
@@ -148,7 +155,7 @@ function GroupRows({ groupId, month }: { groupId: number; month: string }) {
               <span class="title">{m.conceptName ?? "—"}</span>
               <span class="sub">{m.accountName}{m.seriesKind === "cuotas" ? ` · cuota ${m.seriesIndex}/${m.seriesTotal}` : ""}{m.status === "previsto" ? " · previsto" : ""}</span>
             </span>
-            <span class="money">{formatMoney(m.myShareCents ?? m.amountCents)}</span>
+            <span class="money">{formatMoney(shown(m))}</span>
           </button>
         </li>
       ))}

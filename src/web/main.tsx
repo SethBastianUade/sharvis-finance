@@ -1,7 +1,7 @@
 import "./styles.css";
 import { Fragment, render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { api, errText, setRetryHandler, setUnauthorizedHandler } from "./api";
+import { api, ApiError, errText, retry, setRetryHandler, setStaleHandler, setUnauthorizedHandler } from "./api";
 import { onLinkClick, usePath } from "./router";
 import { Movimientos } from "./screens/Movimientos";
 import { Cargar } from "./screens/Cargar";
@@ -10,6 +10,7 @@ import { Inicio } from "./screens/Inicio";
 import { Agenda } from "./screens/Agenda";
 import { Cuentas } from "./screens/Cuentas";
 import { Gastos } from "./screens/Gastos";
+import { LoadError } from "./components/LoadError";
 import { RadialShader } from "./components/RadialShader";
 import { Proyeccion } from "./screens/Proyeccion";
 import { Cobertura } from "./screens/Cobertura";
@@ -24,13 +25,30 @@ function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [gen, setGen] = useState(0); // bumped by "Reintentar" to re-mount the screen
 
+  const [meError, setMeError] = useState("");
+  const [stale, setStale] = useState(false); // the screen shows cached data whose refresh failed
+
+  // Only a 401 means logged out; anything else is a failure to reach the server.
+  const loadMe = () => {
+    setMeError("");
+    api<Me>("/me").then(setMe, (e) => (e instanceof ApiError && e.status === 401 ? setMe(null) : setMeError(errText(e))));
+  };
+
   useEffect(() => {
     setUnauthorizedHandler(() => setMe(null));
-    setRetryHandler(() => setGen((g) => g + 1));
-    api<Me>("/me").then(setMe, () => setMe(null));
+    setRetryHandler(() => (setStale(false), setGen((g) => g + 1)));
+    setStaleHandler(setStale);
+    loadMe();
   }, []);
+  useEffect(() => setStale(false), [path]);
 
-  if (me === undefined) return null;
+  if (me === undefined)
+    return meError ? (
+      <main class="screen">
+        <h1>Sharvis</h1>
+        <LoadError msg={meError} onRetry={loadMe} />
+      </main>
+    ) : null;
   if (me === null) return <Login onDone={setMe} />;
 
   const edit = path.match(/^\/cargar\/(\d+)$/);
@@ -64,12 +82,12 @@ function App() {
       </Fragment>
       {/* Cargar has its own save bar where the nav would sit. */}
       {!(path === "/cargar" || edit) && <Nav path={path} />}
-      <Flash />
+      <Flash stale={stale && !(path === "/cargar" || edit)} />
     </div>
   );
 }
 
-function Flash() {
+function Flash({ stale }: { stale: boolean }) {
   const [text, setText] = useState("");
   useEffect(() => {
     const on = (e: Event) => setText((e as CustomEvent<string>).detail);
@@ -82,7 +100,13 @@ function Flash() {
     return () => clearTimeout(t);
   }, [text]);
   return (
-    <div class="toast-wrap" role="status" aria-live="polite">
+    <div class="toast-wrap" role="status" aria-live="polite" style={{ display: "grid", gap: "8px" }}>
+      {stale && (
+        <div class="toast">
+          <span class="grow">No se pudo actualizar: ves datos guardados.</span>
+          <button type="button" class="link" onClick={retry}>Reintentar</button>
+        </div>
+      )}
       {text && <div class="toast"><span class="grow">{text}</span></div>}
     </div>
   );

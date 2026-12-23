@@ -9,6 +9,7 @@ import { currentMonth } from "../../shared/agenda";
 import { navigate, usePath } from "../router";
 import { formatMoney, parseMoney } from "../../shared/money";
 import { InflTag } from "./Proyeccion";
+import { onAmountInput } from "../amountInput";
 import { api, errText, unskip, type Account, type AgendaRow, type Due, type History, type Line, type Movement, type SkipRef, type Weeks } from "../api";
 import "./agenda.css";
 import { Loading, Sk, SkDays, SkTotals } from "../components/Skeleton";
@@ -426,7 +427,11 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
     void run(() => api("/agenda/confirm", { method: "POST", body }).then(onDone));
   }
   function skip() {
-    if (!window.confirm("¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.")) return;
+    // The server deletes a stored row for good unless it belongs to a monthly series.
+    const question = r.id !== null && r.seriesKind !== "repeticion"
+      ? "¿Omitir? Este pendiente no se repite: se borra y no se puede deshacer."
+      : "¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.";
+    if (!window.confirm(question)) return;
     void run(() => api<{ undo: SkipRef | null }>("/agenda/skip", { method: "POST", body: target }).then((r) => onSkipped(r.undo)));
   }
 
@@ -441,7 +446,7 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
       <form onSubmit={confirm}>
         <label class="field">
           <span>Monto real</span>
-          <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+          <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => onAmountInput(e, amount, setAmount)} />
         </label>
         <label class="field">
           <span>Fecha</span>

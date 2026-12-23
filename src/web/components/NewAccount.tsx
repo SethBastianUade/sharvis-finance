@@ -2,6 +2,7 @@
 import { useState } from "preact/hooks";
 import { todayAR } from "../../shared/dates";
 import { parseMoney } from "../../shared/money";
+import { onAmountInput } from "../amountInput";
 import { api, errText, type Account, type Currency } from "../api";
 import { Sheet } from "./Sheet";
 
@@ -74,7 +75,7 @@ export function NewAccountSheet({ bucket = "disponible", account, onClose, onDon
         )}
         <label class="field">
           <span>¿Cuánta plata tenés hoy en esta cuenta?</span>
-          <input class="input" autoFocus={!!account} inputMode="decimal" autocomplete="off" placeholder="0" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+          <input class="input" autoFocus={!!account} inputMode="decimal" autocomplete="off" placeholder="0" value={amount} onInput={(e) => onAmountInput(e, amount, setAmount)} />
         </label>
         {error && <p class="error" role="alert">{error}</p>}
         <button class="btn block" disabled={busy} style={{ marginTop: 16 }}>{busy ? "Guardando…" : "Guardar"}</button>

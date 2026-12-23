@@ -235,7 +235,7 @@ function PositionSheet({ value, inv, onClose, onDone }: { value?: InvPosition; i
     <Sheet title={value ? `${value.ticker}` : "Agregar inversión"} onClose={onClose}>
       <form onSubmit={submit} style={{ overflowY: "auto" }}>
         {!value && (
-          <div class="seg" role="group" aria-label="Tipo">
+          <div class="seg fit" role="group" aria-label="Tipo">
             {TYPES.map(([k, l]) => <button type="button" key={k} aria-pressed={type === k} onClick={() => setType(k)}>{l}</button>)}
           </div>
         )}

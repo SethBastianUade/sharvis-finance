@@ -2,6 +2,7 @@
 import { useState } from "preact/hooks";
 import { Sheet } from "./Sheet";
 import { formatMoney, parseMoney } from "../../shared/money";
+import { onAmountInput } from "../amountInput";
 import { api, errText, type Account, type AgendaRow, type Line } from "../api";
 
 type Names = Map<number, string>;
@@ -77,7 +78,7 @@ function StatementSheet({ line, today, accounts, names, onClose, onDone }: { lin
           <div class="row">
             <label class="field">
               <span>Monto</span>
-              <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+              <input class="input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => onAmountInput(e, amount, setAmount)} />
             </label>
             <label class="field">
               <span>Fecha</span>

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
+import { todayAR } from "../../shared/dates";
 import { groupInstallments } from "../../shared/entry";
 import { formatMoney } from "../../shared/money";
-import { api, errText, type Account, type Movement, type Summary } from "../api";
+import { api, errText, type Account, type Currency, type Movement, type Summary } from "../api";
 import { navigate } from "../router";
 import { RealChip, RealTag, useRealView } from "../real";
 import { MonthNav } from "../components/MonthNav";
@@ -13,7 +14,7 @@ import { SpendHelp } from "../components/SpendHelp";
 const KINDS = [["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["transfer", "Entre cuentas"], ["ajuste", "Correcciones"]] as const;
 
 // Kept at module level so coming back from editing a row returns to the same month and filters.
-let state = { month: new Date().toISOString().slice(0, 7), kind: "", status: "", accountId: "", q: "" };
+let state = { month: todayAR().slice(0, 7), kind: "", status: "", accountId: "", q: "" };
 
 const signed = (m: Movement) => (m.kind === "gasto" ? -m.amountCents : m.kind === "ingreso" ? m.amountCents : m.kind === "ajuste" ? m.amountCents : 0);
 
@@ -39,6 +40,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   const toggle = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const v = useRealView();
   const set = (patch: Partial<typeof f>) => setF((s) => (accountId ? { ...s, ...patch } : (state = { ...s, ...patch })));
+  /** A row amount in the same "pesos de hoy" as the totals; dollars are never converted. */
+  const shown = (cents: number, currency: Currency) => (currency === "ARS" ? v.c(cents, f.month) : cents);
   const account = accountId ? accounts.find((a) => String(a.id) === accountId) : undefined;
   const isCard = account?.kind === "tarjeta";
 
@@ -153,7 +156,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
           <h2>{dayLabel(day)}</h2>
           <ul class="list">
             {groupInstallments(items).map((it) => {
-              if (it.kind === "single") return <MovementRow key={it.row.id} m={it.row} inAccount={!!accountId} />;
+              if (it.kind === "single") return <MovementRow key={it.row.id} m={it.row} inAccount={!!accountId} shown={shown} />;
               const first = it.rows[0]!;
               const expanded = open.has(it.seriesId);
               return (
@@ -164,8 +167,8 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                       <span class="sub">{accountId ? "" : `${first.accountName} · `}{first.seriesTotal} cuotas{first.note ? ` · ${first.note}` : ""}</span>
                     </span>
                     <span class="money">
-                      <span class="neg" style={{ display: "block" }}>{formatMoney(-it.amountCents, first.currency)}</span>
-                      {it.myShareCents !== it.amountCents && <span class="badge">tu parte {formatMoney(it.myShareCents, first.currency)}</span>}
+                      <span class="neg" style={{ display: "block" }}>{formatMoney(shown(-it.amountCents, first.currency), first.currency)}</span>
+                      {it.myShareCents !== it.amountCents && <span class="badge">tu parte {formatMoney(shown(it.myShareCents, first.currency), first.currency)}</span>}
                       <span class="badge">{expanded ? "ocultar ▴" : "ver cuotas ▾"}</span>
                     </span>
                   </button>
@@ -179,7 +182,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
                               <span class="sub">vence {dayLabel(m.cashDate)}</span>
                             </span>
                             <span class="money">
-                              <span class="neg" style={{ display: "block" }}>{formatMoney(-m.amountCents, m.currency)}</span>
+                              <span class="neg" style={{ display: "block" }}>{formatMoney(shown(-m.amountCents, m.currency), m.currency)}</span>
                               {m.status === "previsto" && <span class="badge gray">por pagar</span>}
                             </span>
                           </button>
@@ -197,7 +200,7 @@ export function Movimientos({ accountId }: { accountId?: string }) {
   );
 }
 
-function MovementRow({ m, inAccount }: { m: Movement; inAccount: boolean }) {
+function MovementRow({ m, inAccount, shown }: { m: Movement; inAccount: boolean; shown: (cents: number, currency: Currency) => number }) {
   const title = m.kind === "transfer" ? `${m.accountName} → ${m.toAccountName}` : m.conceptName ?? (m.kind === "ajuste" ? "Ajuste" : "—");
   const v = signed(m);
   const sub = [m.kind === "transfer" ? "Entre cuentas" : inAccount ? "" : m.accountName, m.note].filter(Boolean).join(" · ");
@@ -211,10 +214,10 @@ function MovementRow({ m, inAccount }: { m: Movement; inAccount: boolean }) {
         </span>
         <span class="money">
           <span class={v > 0 ? "pos" : v < 0 ? "neg" : ""} style={{ display: "block" }}>
-            {v > 0 ? "+ " : ""}{formatMoney(m.kind === "transfer" ? m.amountCents : v, m.currency)}
+            {v > 0 ? "+ " : ""}{formatMoney(shown(m.kind === "transfer" ? m.amountCents : v, m.currency), m.currency)}
           </span>
           {m.origAmountCents && <span class="badge">{formatMoney(m.origAmountCents, "USD")}</span>}
-          {m.kind === "gasto" && m.myShareCents !== null && m.myShareCents !== m.amountCents && <span class="badge">tu parte {formatMoney(m.myShareCents, m.currency)}</span>}
+          {m.kind === "gasto" && m.myShareCents !== null && m.myShareCents !== m.amountCents && <span class="badge">tu parte {formatMoney(shown(m.myShareCents, m.currency), m.currency)}</span>}
           {m.status === "previsto" && <span class="badge gray">{m.kind === "ingreso" ? "por cobrar" : "por pagar"}</span>}
           {m.seriesKind === "cuotas" ? <span class="badge">cuota {m.seriesIndex}/{m.seriesTotal}</span>
             : m.seriesKind === "repeticion" && <span class="badge">{m.seriesTotal ? `mes ${m.seriesIndex}/${m.seriesTotal}` : "mensual"}</span>}

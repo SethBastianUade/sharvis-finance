@@ -38,7 +38,7 @@ export async function withInvested(d: Db, userId: number, accs: { id: number; bu
   const { valued } = await portfolio(d, userId);
   if (!valued.length) return bal;
   const r = investedByAccount(bal.byAccount, ids, valued);
-  return { byAccount: { ...bal.byAccount, ...r.total }, byBucket: { ...bal.byBucket, invertido: r.sum } };
+  return { ...bal, byAccount: { ...bal.byAccount, ...r.total }, byBucket: { ...bal.byBucket, invertido: r.sum } };
 }
 
 const price = z.number().int().positive().max(Number.MAX_SAFE_INTEGER); // × 1e6

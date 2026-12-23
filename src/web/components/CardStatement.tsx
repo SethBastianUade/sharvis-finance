@@ -1,7 +1,7 @@
 // A card's current statement (and the next one) at the top of its detail, with "Pagar resumen" using Agenda's sheet.
 import { useEffect, useState } from "preact/hooks";
 import { cardStatements, currentAndNext, type StatementStatus } from "../../shared/agenda";
-import { addMonth, monthRange } from "../../shared/dates";
+import { addMonth, monthRange, todayAR } from "../../shared/dates";
 import { formatMoney } from "../../shared/money";
 import { api, errText, type Account, type Due, type Line, type Statement } from "../api";
 import { Loading, Sk } from "./Skeleton";
@@ -25,7 +25,7 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
   const [version, setVersion] = useState(0);
   useEffect(() => {
     // Through the end of month + 2, so the statement after the next one due is in the list too.
-    const now = new Date().toISOString().slice(0, 7);
+    const now = todayAR().slice(0, 7);
     Promise.all([
       api<Due>(`/agenda/due?until=${monthRange(addMonth(now, 2)).to}`),
       api<Statement[]>(`/accounts/${card.id}/statements?from=${addMonth(now, -1)}&count=4`),

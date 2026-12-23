@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { todayAR } from "../../shared/dates";
 import { formatMoney, parseMoney } from "../../shared/money";
+import { onAmountInput } from "../amountInput";
 import { api, errText, type Balances } from "../api";
 import { Sheet } from "../components/Sheet";
 import { navigate } from "../router";
@@ -160,7 +161,8 @@ export function Cuentas() {
 function AccountRow({ a }: { a: Acct }) {
   // The kind only adds information when the name doesn't already say it ("Banco / Banco").
   const kind = KIND[a.kind] ?? a.kind;
-  const sub = [kind.toLowerCase() === a.name.trim().toLowerCase() ? "" : kind, a.currency === "USD" ? "dólares" : ""].filter(Boolean).join(" · ");
+  const sub = [kind.toLowerCase() === a.name.trim().toLowerCase() ? "" : kind, a.currency !== "USD" ? "" : !a.investedCents ? "dólares, no suma al total" : a.balanceCents ? `más ${formatMoney(a.balanceCents, "USD", true)}, que no suma al total` : ""].filter(Boolean).join(" · ");
+  const [cents, currency] = a.investedCents ? [a.investedCents, "ARS" as const] : [a.balanceCents, a.currency];
   return (
     <li>
       <button class="item" onClick={() => navigate(`/cuentas/${a.id}`)}>
@@ -168,7 +170,7 @@ function AccountRow({ a }: { a: Acct }) {
           <span class="title">{a.name}</span>
           {sub && <span class="sub">{sub}</span>}
         </span>
-        <span class={`money ${a.balanceCents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(a.balanceCents, a.currency, true)}</span>
+        <span class={`money ${cents < 0 ? "neg" : ""}`} style={{ fontSize: "var(--fs-stat)" }}>{formatMoney(cents, currency, true)}</span>
       </button>
     </li>
   );
@@ -224,7 +226,7 @@ function MoveSheet({ accounts, onClose, onDone }: { accounts: Acct[]; onClose: (
         <div class="row">
           <label class="field">
             <span>Monto</span>
-            <input class="input" inputMode="decimal" autocomplete="off" placeholder="0" required value={amount} onInput={(e) => setAmount(e.currentTarget.value)} />
+            <input class="input" inputMode="decimal" autocomplete="off" placeholder="0" required value={amount} onInput={(e) => onAmountInput(e, amount, setAmount)} />
           </label>
           <label class="field">
             <span>Fecha</span>

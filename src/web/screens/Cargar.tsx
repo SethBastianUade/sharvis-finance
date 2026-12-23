@@ -3,7 +3,8 @@ import { installmentDue } from "../../shared/cards";
 import { arsFromUsd } from "../../shared/fx";
 import { addDays, addMonth } from "../../shared/dates";
 import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topConcepts, type RecentRow } from "../../shared/entry";
-import { formatAmountInput, formatMoney, parseMoney, shareCents } from "../../shared/money";
+import { formatMoney, parseMoney, shareCents } from "../../shared/money";
+import { onAmountInput } from "../amountInput";
 import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
 import { InvestmentBuy } from "../components/InvestmentBuy";
 import { SaveBar } from "../components/SaveBar";
@@ -16,27 +17,6 @@ type Kind = Movement["kind"];
 const KINDS: [Kind, string][] = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["transfer", "Mover plata"]];
 const KIND_LABEL: Record<Kind, string> = { gasto: "Gasto", ingreso: "Ingreso", transfer: "Mover plata", ajuste: "Ajuste de saldo" };
 const today = () => new Date().toLocaleDateString("sv"); // local YYYY-MM-DD
-/** Reformats an amount input as it is typed and keeps the caret on the same digit. Backspace over a dot erases the digit before it. */
-function onAmountInput(ev: Event, prev: string, set: (v: string) => void) {
-  const el = ev.currentTarget as HTMLInputElement;
-  const type = (ev as InputEvent).inputType ?? "";
-  const del = type.startsWith("delete");
-  let raw = el.value;
-  let caret = el.selectionStart ?? raw.length;
-  if (del && raw !== prev && formatAmountInput(raw, false) === prev) {
-    const at = type === "deleteContentForward" ? caret : caret - 1;
-    raw = raw.slice(0, Math.max(0, at)) + raw.slice(at + 1);
-    caret = Math.max(0, at);
-  }
-  const next = formatAmountInput(raw, !del);
-  const sig = (raw.slice(0, caret).match(/[\d,]/g) ?? []).length;
-  let pos = caret >= raw.length ? next.length : 0;
-  if (pos === 0 && sig) for (let seen = 0; pos < next.length && seen < sig; pos++) if (/[\d,]/.test(next[pos]!)) seen++;
-  el.value = next;
-  el.setSelectionRange(pos, pos);
-  set(next);
-}
-
 const centsText = (c: number) => formatMoney(c).replace(/^[−\s]*\$\s/, "");
 const conceptKindsOf = (k: Kind) => (k === "gasto" ? ["gasto"] : k === "ingreso" ? ["ingreso", "reintegro"] : []);
 /** Only gastos go on a card; income, transfers and adjustments move real money. */
@@ -87,6 +67,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [accountsReady, setAccountsReady] = useState(false);
   const [plainGasto, setPlainGasto] = useState(false); // on an Invertido account: a fee or tax instead of a buy
   const amountRef = useRef<HTMLInputElement>(null);
+  const typed = useRef(false); // closing then asks before discarding
 
   useEffect(() => {
     api<Account[]>("/accounts").then((a) => (setAccounts(a), setAccountsReady(true)), (x) => setError(errText(x)));
@@ -121,7 +102,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [prefilled, setPrefilled] = useState(!!e);
   const ready = loaded && prefilled;
   useEffect(() => {
-    if (!loaded || prefilled) return;
+    if (!loaded || prefilled || editId !== null) return; // an edit without its row only shows the notice
     if (accounts.length && !accountId) chooseKind(kind);
     setPrefilled(true); // same render as the defaults above
   }, [loaded]);
@@ -306,6 +287,14 @@ export function Cargar({ editId }: { editId: number | null }) {
   const cur = account?.currency ?? "ARS";
   const filtered = conceptOpts.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, "es"));
 
+  function close() {
+    if (typed.current && !window.confirm("¿Descartar lo que escribiste?")) return;
+    if (inAppHistory) history.back();
+    else navigate("/");
+  }
+  // A picker's search box is not data: it lives in its own dialog.
+  const markTyped = (ev: Event) => void ((ev.target as Element).closest("dialog") || (typed.current = true));
+
   const kindAndAccount = (
     <>
         {e ? (
@@ -349,9 +338,9 @@ export function Cargar({ editId }: { editId: number | null }) {
   const investing = !e && kind === "gasto" && account?.bucket === "invertido" && !plainGasto;
 
   return (
-    <main class="screen entry">
+    <main class="screen entry" onInput={markTyped} onChange={markTyped}>
       <div class="top">
-        <button class="icon-btn" aria-label="Cerrar" onClick={() => history.back()}>
+        <button class="icon-btn" aria-label="Cerrar" onClick={close}>
           <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
         </button>
         <h1 style={{ fontSize: "var(--fs-h2)" }}>{e ? "Editar movimiento" : "Nuevo movimiento"}</h1>
