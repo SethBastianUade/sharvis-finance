@@ -5,15 +5,15 @@ import { Sheet } from "../components/Sheet";
 import { api, errText, type Account, type Concept, type Group, type InflationAdjust, type InflationState, type Statement } from "../api";
 import { Loading, SkBars, SkList } from "../components/Skeleton";
 import { Explain } from "../components/SpendHelp";
+import { monthLabel, shortDate, StatementRow } from "../components/StatementRow";
+import { CLOSING_OPTIONS, closingLabel, closingValue } from "../closing";
+import { ruleChangeFrom, statementDates, statementFor } from "../../shared/cards";
+import { addMonth, todayAR } from "../../shared/dates";
 
 const ACCOUNT_KINDS = [["banco", "Banco"], ["billetera", "Billetera"], ["efectivo", "Efectivo"], ["broker", "Broker"], ["tarjeta", "Tarjeta de crédito"], ["prestamos", "Préstamos"]] as const;
 const BUCKETS = [["disponible", "Disponible"], ["invertido", "Invertido"], ["prestado", "Prestado"]] as const;
 const CONCEPT_KINDS = [["gasto", "Gasto"], ["ingreso", "Ingreso"], ["reintegro", "Reintegro (no cuenta como ingreso)"]] as const;
-const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-const closingText = (a: Account) =>
-  a.closingWeekday === null ? `cierra el ${a.closingDay}` : `cierra el último ${WEEKDAYS[a.closingWeekday]} del mes`;
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const monthLabel = (m: string) => `${MONTHS[Number(m.slice(5)) - 1]} ${m.slice(0, 4)}`;
+const closingText = (a: Account) => closingLabel(a.closingDay, a.closingWeekday);
 const label = (list: readonly (readonly [string, string])[], v: string | null) => list.find(([k]) => k === v)?.[1] ?? v ?? "";
 
 export function Ajustes({ email, onLogout }: { email: string; onLogout: () => void }) {
@@ -273,6 +273,7 @@ function AccountForm({ value, accounts, preset, onSave, onCancel }: {
     ? { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: null, closingDay: v.closingDay, closingWeekday: v.closingWeekday, dueOffsetDays: v.dueOffsetDays, paysFromAccountId: v.paysFromAccountId }
     : { name: v.name.trim(), kind: v.kind, currency: v.currency, active: v.active, bucket: v.bucket, closingDay: null, closingWeekday: null, dueOffsetDays: null, paysFromAccountId: null };
   const payers = accounts.filter((a) => a.kind !== "tarjeta" && a.id !== value?.id);
+  const ruleHint = useRuleHint(value, card ? v : null);
   return (
     <FormShell onSave={() => onSave(body)} onCancel={onCancel}>
       <label class="field"><span>Nombre</span><input class="input" value={v.name} required maxLength={60} onInput={(e) => set({ name: e.currentTarget.value })} /></label>
@@ -293,19 +294,25 @@ function AccountForm({ value, accounts, preset, onSave, onCancel }: {
       </div>
       {card ? (
         <>
-          <div class="row">
-            {v.closingWeekday === null && (
-              <label class="field"><span>Cierre: día</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
-            )}
-            <label class="field">
-              <span>Cómo cierra</span>
-              <select class="input" value={v.closingWeekday ?? ""} onChange={(e) => set({ closingWeekday: e.currentTarget.value === "" ? null : Number(e.currentTarget.value) })}>
-                <option value="">Ese día fijo</option>
-                {WEEKDAYS.map((d, i) => <option key={i} value={i}>El último {d} del mes</option>)}
-              </select>
-            </label>
-          </div>
+          <label class="field">
+            <span>Cómo cierra</span>
+            <select
+              class="input"
+              value={v.closingWeekday === null ? "" : closingValue(v.closingDay, v.closingWeekday)}
+              onChange={(e) => {
+                const o = CLOSING_OPTIONS.find((x) => x.value === e.currentTarget.value);
+                set(o ? { closingDay: o.closingDay, closingWeekday: o.closingWeekday } : { closingWeekday: null });
+              }}
+            >
+              {CLOSING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              <option value="">Un día fijo</option>
+            </select>
+          </label>
+          {v.closingWeekday === null && (
+            <label class="field"><span>Cierre: día</span><input class="input" type="number" min={1} max={31} required value={v.closingDay} onInput={(e) => set({ closingDay: Number(e.currentTarget.value) })} /></label>
+          )}
           <label class="field"><span>Vence: días después del cierre</span><input class="input" type="number" min={1} max={31} required value={v.dueOffsetDays} onInput={(e) => set({ dueOffsetDays: Number(e.currentTarget.value) })} /></label>
+          {ruleHint && <p class="muted hint" role="status">{ruleHint}</p>}
           <label class="field">
             <span>Se paga desde</span>
             <select class="input" required value={v.paysFromAccountId || ""} onChange={(e) => set({ paysFromAccountId: Number(e.currentTarget.value) })}>
@@ -326,6 +333,30 @@ function AccountForm({ value, accounts, preset, onSave, onCancel }: {
         <label class="check"><input type="checkbox" checked={v.active} onChange={(e) => set({ active: e.currentTarget.checked })} /> Activa (desmarcala para ocultarla sin borrar su historial)</label>
       )}
     </FormShell>
+  );
+}
+
+/** What saving a different closing rule will do, computed like the server does. "" when the rule did not change. */
+function useRuleHint(saved: Account | undefined, edited: { closingDay: number; closingWeekday: number | null; dueOffsetDays: number } | null) {
+  const [rows, setRows] = useState<Statement[] | null>(null);
+  const id = saved?.kind === "tarjeta" ? saved.id : null;
+  useEffect(() => {
+    if (id) void api<Statement[]>(`/accounts/${id}/statements?from=${addMonth(todayAR().slice(0, 7), -2)}&count=14`).then(setRows, () => {});
+  }, [id]);
+  if (!id || !edited || !rows) return "";
+  const old = { closingDay: saved!.closingDay!, closingWeekday: saved!.closingWeekday, dueOffsetDays: saved!.dueOffsetDays! };
+  const next = { closingDay: edited.closingDay, closingWeekday: edited.closingWeekday, dueOffsetDays: edited.dueOffsetDays };
+  const valid = (n: number) => Number.isInteger(n) && n >= 1 && n <= 31;
+  if (!valid(next.closingDay) || !valid(next.dueOffsetDays)) return "";
+  if (next.closingDay === old.closingDay && next.closingWeekday === old.closingWeekday && next.dueOffsetDays === old.dueOffsetDays) return "";
+  const overrides = Object.fromEntries(rows.filter((r) => r.overridden).map((r) => [r.month, { closing: r.closingDate, due: r.dueDate }]));
+  const today = todayAR();
+  const from = ruleChangeFrom(old, next, overrides, today);
+  const first = statementDates(next, from);
+  const open = statementFor(today, old, overrides);
+  return (
+    `Rige desde el resumen que cierra el ${shortDate(first.closing)} y vence el ${shortDate(first.due)}. Los anteriores no cambian.` +
+    (open === from ? "" : ` El resumen abierto sigue cerrando el ${shortDate(statementDates(old, open, overrides).closing)}; si cierra otro día, cambialo en Próximos resúmenes.`)
   );
 }
 
@@ -405,28 +436,8 @@ function CardStatements({ card }: { card: Account }) {
       <summary class="sub">Próximos resúmenes</summary>
       {error && <p class="error" role="alert">{error}</p>}
       {!rows && !error && <Loading><SkList n={3} /></Loading>}
-      {rows?.map((r) => <StatementRow key={`${r.month}${r.closingDate}${r.dueDate}`} row={r} onSave={(b) => run(r.month, { method: "PUT", body: b })} onReset={() => run(r.month, { method: "DELETE" })} />)}
+      {rows?.map((r) => <StatementRow key={`${r.month}${r.closingDate}${r.dueDate}`} row={r} dueOffsetDays={card.dueOffsetDays!} onSave={(b) => run(r.month, { method: "PUT", body: b })} onReset={() => run(r.month, { method: "DELETE" })} />)}
     </details>
-  );
-}
-
-function StatementRow({ row, onSave, onReset }: { row: Statement; onSave: (b: { closingDate: string; dueDate: string }) => void; onReset: () => void }) {
-  const [closingDate, setClosing] = useState(row.closingDate);
-  const [dueDate, setDue] = useState(row.dueDate);
-  const dirty = closingDate !== row.closingDate || dueDate !== row.dueDate;
-  return (
-    <div style={{ marginTop: 10 }}>
-      <span class="title">{monthLabel(row.month)}{row.overridden && <span class="badge" style={{ marginLeft: 6 }}>real</span>}</span>
-      <div class="row">
-        <label class="field"><span>Cierre</span><input class="input" type="date" required value={closingDate} onInput={(e) => setClosing(e.currentTarget.value)} /></label>
-        <label class="field"><span>Vence</span><input class="input" type="date" required value={dueDate} onInput={(e) => setDue(e.currentTarget.value)} /></label>
-      </div>
-      {dirty ? (
-        <button type="button" class="btn" style={{ marginTop: 6 }} onClick={() => onSave({ closingDate, dueDate })}>Guardar</button>
-      ) : (
-        row.overridden && <button type="button" class="btn secondary" style={{ marginTop: 6 }} onClick={onReset}>Volver a la regla</button>
-      )}
-    </div>
   );
 }
 

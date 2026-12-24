@@ -5,7 +5,7 @@ import { statementDates } from "../../shared/cards";
 import { addMonth, isIsoDate, todayAR } from "../../shared/dates";
 import { investedByAccount } from "../../shared/investments";
 import { ACCOUNT_KINDS, accounts as t, BUCKETS, cardStatements, CURRENCIES, movements } from "../db/schema";
-import { loadOverrides, reflowCard } from "../cards";
+import { freezeStatements, loadOverrides, reflowCard, ruleOf } from "../cards";
 import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
 import { portfolio } from "./investments";
@@ -28,6 +28,7 @@ const body = z.object({
   paysFromAccountId: z.number().int().positive().nullable().optional(),
 });
 const patch = body.partial().extend({ active: z.boolean().optional() });
+const RULE_FIELDS = ["closingDay", "closingWeekday", "dueOffsetDays"] as const;
 const balanceBody = z.object({ balanceCents: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER) });
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
 const statementBody = z
@@ -66,13 +67,24 @@ export const accounts = new Hono<AppEnv>()
     const data = await parseBody(c, patch);
     if (data.paysFromAccountId === id) throw fail(400, "Una tarjeta no puede pagarse a sí misma");
     await checkPayer(c, data.paysFromAccountId);
+    const d = db(c);
     const mine = and(eq(t.id, id), eq(t.userId, uid(c)));
-    const [row] = Object.keys(data).length
-      ? await db(c).update(t).set(data).where(mine).returning(cols)
-      : await db(c).select(cols).from(t).where(mine);
-    if (!row) throw fail(404, "Cuenta inexistente");
-    // A new closing rule moves the statement every purchase falls in.
-    if (row.kind === "tarjeta" && ("closingDay" in data || "closingWeekday" in data || "dueOffsetDays" in data)) await reflowCard(db(c), row);
+    const old = await d.select().from(t).where(mine).get();
+    if (!old) throw fail(404, "Cuenta inexistente");
+    // A new closing rule only governs from the open statement on. The form sends every field, so compare values.
+    let freeze: Awaited<ReturnType<typeof freezeStatements>> | undefined;
+    if (old.kind === "tarjeta" && (data.kind ?? old.kind) === "tarjeta" && RULE_FIELDS.some((k) => data[k] !== undefined && data[k] !== old[k])) {
+      const next = { ...old, ...data };
+      // A cleared field is left to the CHECK constraint to reject.
+      if (next.closingDay != null && next.dueOffsetDays != null) freeze = await freezeStatements(d, old, ruleOf(next), todayAR());
+    }
+    if (Object.keys(data).length) {
+      const update = d.update(t).set(data).where(mine);
+      await d.batch([update, ...(freeze?.inserts ?? [])]);
+    }
+    const row = (await d.select(cols).from(t).where(mine).get())!;
+    // An account that just became a card has all its movements on their own dates: reflow them all.
+    if (row.kind === "tarjeta" && (freeze || old.kind !== "tarjeta")) await reflowCard(d, row, freeze?.since);
     return c.json(row);
   })
 
@@ -107,7 +119,7 @@ export const accounts = new Hono<AppEnv>()
     const count = Number(c.req.query("count") ?? 6);
     if (!monthRe.test(from) || !Number.isInteger(count) || count < 1 || count > 36) throw fail(400, "from (AAAA-MM) y count (1–36) inválidos");
     const overrides = await loadOverrides(db(c), card.id);
-    const rule = { closingDay: card.closingDay!, closingWeekday: card.closingWeekday, dueOffsetDays: card.dueOffsetDays! };
+    const rule = ruleOf(card);
     return c.json(
       Array.from({ length: count }, (_, i) => {
         const month = addMonth(from, i);
@@ -121,16 +133,22 @@ export const accounts = new Hono<AppEnv>()
     const month = monthParam(c);
     const { closingDate, dueDate } = await parseBody(c, statementBody);
     const d = db(c);
+    // Only this statement and later ones can move: from its due date before the edit.
+    const overrides = await loadOverrides(d, card.id);
+    if ([-1, 1].some((k) => statementDates(ruleOf(card), addMonth(month, k), overrides).due === dueDate))
+      throw fail(400, "Otro resumen de esta tarjeta ya vence ese día");
+    const since = statementDates(ruleOf(card), month, overrides).due;
     await d
       .insert(cardStatements)
       .values({ accountId: card.id, userId: card.userId, month, closingDate, dueDate })
       .onConflictDoUpdate({ target: [cardStatements.accountId, cardStatements.month], set: { closingDate, dueDate } });
-    return c.json({ month, closingDate, dueDate, overridden: true, moved: await reflowCard(d, card) });
+    return c.json({ month, closingDate, dueDate, overridden: true, moved: await reflowCard(d, card, since) });
   })
   .delete("/:id/statements/:month", async (c) => {
     const card = await cardOf(c);
     const month = monthParam(c);
     const d = db(c);
+    const since = statementDates(ruleOf(card), month, await loadOverrides(d, card.id)).due;
     await d.delete(cardStatements).where(and(eq(cardStatements.accountId, card.id), eq(cardStatements.month, month)));
-    return c.json({ month, overridden: false, moved: await reflowCard(d, card) });
+    return c.json({ month, overridden: false, moved: await reflowCard(d, card, since) });
   });

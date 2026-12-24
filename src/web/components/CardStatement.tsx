@@ -7,9 +7,8 @@ import { api, errText, type Account, type Due, type Line, type Statement } from 
 import { Loading, Sk } from "./Skeleton";
 import { LoadError } from "./LoadError";
 import { StatementSheet } from "./StatementSheet";
-
-const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
-const shortDate = (iso: string) => `${Number(iso.slice(8))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
+import { Sheet } from "./Sheet";
+import { shortDate, StatementRow } from "./StatementRow";
 
 function statusText(status: StatementStatus, closing: string | null, due: string) {
   if (status === "pagado") return `Pagado ✓ · vence ${shortDate(due)}`;
@@ -23,6 +22,8 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
   const [error, setError] = useState("");
   const [open, setOpen] = useState<Line | null>(null);
   const [version, setVersion] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const [saveError, setSaveError] = useState("");
   useEffect(() => {
     // Through the end of month + 2, so the statement after the next one due is in the list too.
     const now = todayAR().slice(0, 7);
@@ -54,6 +55,18 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
   const total = (l: Line) => l.totalCents ?? Math.abs(l.effectCents);
   const payable = cur.status === "cerrado" || cur.status === "vencido";
   const owed = cur.line.outstandingCents ?? total(cur.line);
+  const openStatement = dates.find((s) => s.closingDate >= due.today);
+  async function saveDates(month: string, init: { method: string; body?: object }) {
+    setSaveError("");
+    try {
+      await api(`/accounts/${card.id}/statements/${month}`, init);
+      setEditing(false);
+      setVersion((v) => v + 1);
+      onPaid();
+    } catch (e) {
+      setSaveError(errText(e));
+    }
+  }
   return (
     <section class="card">
       <div class="day-head">
@@ -77,6 +90,23 @@ export function CardStatement({ card, accounts, onPaid }: { card: Account; accou
             </button>
           </li>
         </ul>
+      )}
+      {openStatement && (
+        <button class="link" onClick={() => (setSaveError(""), setEditing(true))}>Cambiar el cierre del {shortDate(openStatement.closingDate)}</button>
+      )}
+      {editing && openStatement && (
+        <Sheet title="Fechas del resumen abierto" onClose={() => setEditing(false)}>
+          <StatementRow
+            row={openStatement}
+            dueOffsetDays={card.dueOffsetDays!}
+            onSave={(body) => saveDates(openStatement.month, { method: "PUT", body })}
+            onReset={() => saveDates(openStatement.month, { method: "DELETE" })}
+          />
+          {saveError && <p class="error" role="alert">{saveError}</p>}
+          <p class="muted">Vale solo para este resumen. Los anteriores no cambian.</p>
+          <p class="muted">Para la regla de los siguientes, andá a <a href="/ajustes">Ajustes</a>.</p>
+          <button type="button" class="link" onClick={() => setEditing(false)}>Cancelar</button>
+        </Sheet>
       )}
       {open && (
         <StatementSheet

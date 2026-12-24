@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { installmentDue, purchaseDateIn, statementDates, statementFor } from "../src/shared/cards";
+import { installmentDue, purchaseDateIn, ruleChangeFrom, statementDates, statementFor } from "../src/shared/cards";
 import { addDays, addMonths, isIsoDate, monthRange, weekday } from "../src/shared/dates";
 import { formatAmountInput, formatMoney, parseMoney, shareCents, splitCents } from "../src/shared/money";
 
@@ -62,6 +62,52 @@ describe("card statements", () => {
     expect(purchaseDateIn("2026-12", visa, late)).toBe("2026-12-04");
     expect(purchaseDateIn("2026-12", visa)).toBe("2026-12-01");
     for (const m of ["2025-10", "2026-12", "2027-03"]) expect(statementFor(purchaseDateIn(m, visa), visa)).toBe(m);
+  });
+});
+
+describe("card statements on the weekday nearest the 7th or 20th", () => {
+  const near7 = { closingDay: 7, closingWeekday: 4, dueOffsetDays: 8 };
+  const near20 = { ...near7, closingDay: 20 };
+  const last = { ...near7, closingDay: 30 };
+  const months = ["2026-12", "2027-01", "2027-02", "2027-03", "2027-04", "2027-05", "2027-06", "2027-07", "2027-08", "2027-09", "2027-10", "2027-11", "2027-12"];
+
+  it("is a Thursday of the same month, at most 3 days from the day", () => {
+    expect(months.map((m) => statementDates(near7, m).closing.slice(8))).toEqual(["10", "07", "04", "04", "08", "06", "10", "08", "05", "09", "07", "04", "09"]);
+    expect(months.map((m) => statementDates(near20, m).closing.slice(8))).toEqual(["17", "21", "18", "18", "22", "20", "17", "22", "19", "23", "21", "18", "23"]);
+    for (const [rule, day] of [[near7, 7], [near20, 20]] as const)
+      for (const m of months) {
+        const { closing } = statementDates(rule, m);
+        expect([closing.slice(0, 7), weekday(closing), Math.abs(Number(closing.slice(8)) - day) <= 3]).toEqual([m, 4, true]);
+      }
+  });
+
+  it("places purchases and installments across the year end", () => {
+    expect(statementFor("2026-12-10", near7)).toBe("2026-12");
+    expect(statementFor("2026-12-11", near7)).toBe("2027-01");
+    expect(installmentDue("2026-12-11", near7, {}, 1)).toBe("2027-02-12");
+    expect(statementFor("2026-12-18", near20)).toBe("2027-01");
+    expect(installmentDue("2026-12-18", near20, {})).toBe("2027-01-29");
+  });
+
+  it("keeps the last Thursday even when the one nearest the 30th is in the next month", () => {
+    expect(statementDates(last, "2026-11").closing).toBe("2026-11-26"); // December 3rd is nearer to November 30th
+  });
+
+  it("applies a new rule from the open statement, or the next one if its closing already passed", () => {
+    expect(ruleChangeFrom(last, near20, {}, "2026-12-01")).toBe("2026-12");
+    expect(ruleChangeFrom(last, near7, {}, "2026-12-23")).toBe("2027-01");
+    expect(ruleChangeFrom(last, near20, {}, "2026-12-23")).toBe("2027-01");
+  });
+
+  it("keeps corrected statements and never reuses the previous due date", () => {
+    const real = { "2027-01": { closing: "2027-01-26", due: "2027-02-03" } };
+    expect(ruleChangeFrom(last, near7, real, "2026-12-23")).toBe("2027-02");
+    // Offset 15 → 8 with closings 7 days apart: January, February and March would share the previous due date
+    // (Jan 15, Feb 12, Mar 12). April closes 14 days after March's last Thursday.
+    expect(ruleChangeFrom({ ...last, dueOffsetDays: 15 }, near7, {}, "2026-12-23")).toBe("2027-04");
+    // Offset 15 → 7: January is due Jan 14, a day before December's Jan 15, which merges nothing.
+    expect(ruleChangeFrom({ ...last, dueOffsetDays: 15 }, { ...near7, dueOffsetDays: 7 }, {}, "2026-12-23")).toBe("2027-01");
+    expect(ruleChangeFrom({ ...last, dueOffsetDays: 31 }, { ...near7, dueOffsetDays: 1 }, {}, "2026-12-23")).toBe("2027-01");
   });
 });
 

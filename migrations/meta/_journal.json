@@ -99,6 +99,13 @@
       "when": 1796696060101,
       "tag": "0013_usd_card_purchases",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1796760000000,
+      "tag": "0014_card_closing_day",
+      "breakpoints": true
     }
   ]
 }

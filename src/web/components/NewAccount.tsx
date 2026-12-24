@@ -4,6 +4,7 @@ import { todayAR } from "../../shared/dates";
 import { parseMoney } from "../../shared/money";
 import { onAmountInput } from "../amountInput";
 import { api, errText, type Account, type Currency } from "../api";
+import { CLOSING_OPTIONS, closingLabel } from "../closing";
 import { Sheet } from "./Sheet";
 
 type Bucket = "disponible" | "invertido" | "prestado";
@@ -85,16 +86,17 @@ export function NewAccountSheet({ bucket = "disponible", account, onClose, onDon
   );
 }
 
-const WEEKDAYS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
-
-/** A credit card: closes on the last chosen weekday of the month and is due some days later, paid from one account. */
+/** A credit card: closes on a weekday rule (last Thursday by default) and is due some days later, paid from one account. */
 export function NewCardSheet({ payers, onClose, onDone }: { payers: { id: number; name: string }[]; onClose: () => void; onDone: () => void }) {
   const [name, setName] = useState("");
-  const [weekday, setWeekday] = useState(4);
+  const [closing, setClosing] = useState("4:30");
   const [days, setDays] = useState("8");
   const [payer, setPayer] = useState(String(payers[0]?.id ?? ""));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const { closingDay, closingWeekday } = CLOSING_OPTIONS.find((o) => o.value === closing)!;
+  const hint = closingLabel(closingDay, closingWeekday);
 
   async function submit(e: Event) {
     e.preventDefault();
@@ -106,7 +108,7 @@ export function NewCardSheet({ payers, onClose, onDone }: { payers: { id: number
     try {
       await api("/accounts", {
         method: "POST",
-        body: { name: name.trim(), kind: "tarjeta", currency: "ARS", bucket: null, closingDay: 30, closingWeekday: weekday, dueOffsetDays: due, paysFromAccountId: payer ? Number(payer) : null },
+        body: { name: name.trim(), kind: "tarjeta", currency: "ARS", bucket: null, closingDay, closingWeekday, dueOffsetDays: due, paysFromAccountId: payer ? Number(payer) : null },
       });
       onDone();
     } catch (err) {
@@ -122,19 +124,17 @@ export function NewCardSheet({ payers, onClose, onDone }: { payers: { id: number
           <span>Nombre</span>
           <input class="input" autoFocus value={name} maxLength={60} placeholder="Visa, Amex…" onInput={(e) => setName(e.currentTarget.value)} />
         </label>
-        <div class="row">
-          <label class="field">
-            <span>Cierra el</span>
-            <select class="input" value={weekday} onChange={(e) => setWeekday(Number(e.currentTarget.value))}>
-              {WEEKDAYS.map((d, i) => <option key={i} value={i}>Último {d}</option>)}
-            </select>
-          </label>
-          <label class="field">
-            <span>Vence a los</span>
-            <input class="input" type="number" inputMode="numeric" min={1} max={31} value={days} onInput={(e) => setDays(e.currentTarget.value)} aria-describedby="due-hint" />
-          </label>
-        </div>
-        <p class="muted hint" id="due-hint" style={{ margin: "6px 0 0" }}>Cierra el último {WEEKDAYS[weekday]} del mes y vence a los días que pongas (suele ser 8).</p>
+        <label class="field">
+          <span>Cierra el</span>
+          <select class="input" value={closing} onChange={(e) => setClosing(e.currentTarget.value)}>
+            {CLOSING_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        </label>
+        <label class="field">
+          <span>Vence a los</span>
+          <input class="input" type="number" inputMode="numeric" min={1} max={31} value={days} onInput={(e) => setDays(e.currentTarget.value)} aria-describedby="due-hint" />
+        </label>
+        <p class="muted hint" id="due-hint" style={{ margin: "6px 0 0" }}>{hint[0]!.toUpperCase() + hint.slice(1)} y vence a los días que pongas (suele ser 8).</p>
         {payers.length > 0 && (
           <label class="field">
             <span>Se paga desde</span>

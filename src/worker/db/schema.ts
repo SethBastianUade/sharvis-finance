@@ -40,8 +40,9 @@ export const accounts = sqliteTable(
     // `paysFromAccountId` is only the account suggested when paying.
     bucket: text("bucket", { enum: BUCKETS }),
     currency: text("currency", { enum: CURRENCIES }).notNull().default("ARS"),
-    // Cards: the statement closes on `closingDay`, or on the last `closingWeekday` (0 = Sunday … 4 = Thursday) of
-    // the month, and is due `dueOffsetDays` later. A single statement can be corrected in card_statements.
+    // Cards: the statement closes on `closingDay`; with `closingWeekday` (0 = Sunday … 4 = Thursday), on that weekday
+    // nearest to `closingDay` when it is 7 or 20, else on the last one of the month. Due `dueOffsetDays` later. A single
+    // statement can be corrected in card_statements, which also keeps the dates of statements older than a rule change.
     closingDay: integer("closing_day"),
     closingWeekday: integer("closing_weekday"),
     dueOffsetDays: integer("due_offset_days"),
