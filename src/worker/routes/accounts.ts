@@ -3,10 +3,13 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { statementDates } from "../../shared/cards";
 import { addMonth, isIsoDate, todayAR } from "../../shared/dates";
-import { ACCOUNT_KINDS, accounts as t, BUCKETS, cardStatements, CURRENCIES } from "../db/schema";
+import { investedByAccount } from "../../shared/investments";
+import { ACCOUNT_KINDS, accounts as t, BUCKETS, cardStatements, CURRENCIES, movements } from "../db/schema";
 import { loadOverrides, reflowCard } from "../cards";
 import { db, uid, type AppEnv } from "../env";
 import { fail, idParam, parseBody } from "../http";
+import { portfolio } from "./investments";
+import { balancesAt } from "./summary";
 
 const cols = {
   id: t.id, name: t.name, kind: t.kind, bucket: t.bucket, currency: t.currency,
@@ -25,6 +28,7 @@ const body = z.object({
   paysFromAccountId: z.number().int().positive().nullable().optional(),
 });
 const patch = body.partial().extend({ active: z.boolean().optional() });
+const balanceBody = z.object({ balanceCents: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER) });
 const monthRe = /^\d{4}-(0[1-9]|1[0-2])$/;
 const statementBody = z
   .object({ closingDate: z.string().refine(isIsoDate, "Fecha inválida"), dueDate: z.string().refine(isIsoDate, "Fecha inválida") })
@@ -70,6 +74,30 @@ export const accounts = new Hono<AppEnv>()
     // A new closing rule moves the statement every purchase falls in.
     if (row.kind === "tarjeta" && ("closingDay" in data || "closingWeekday" in data || "dueOffsetDays" in data)) await reflowCard(db(c), row);
     return c.json(row);
+  })
+
+  // "Corregir saldo": the difference to what the user says is there today, as an ajuste.
+  .post("/:id/balance", async (c) => {
+    const id = idParam(c);
+    const { balanceCents } = await parseBody(c, balanceBody);
+    const d = db(c), userId = uid(c);
+    const account = await d.select().from(t).where(and(eq(t.id, id), eq(t.userId, userId))).get();
+    if (!account) throw fail(404, "Cuenta inexistente");
+    if (account.kind === "tarjeta") throw fail(400, "El saldo de una tarjeta se corrige con sus consumos y pagos");
+    if (!account.active) throw fail(400, "La cuenta está desactivada");
+    const today = todayAR();
+    const bal = await balancesAt(d, { userId, accs: [account] }, today);
+    let current = (account.currency === "ARS" ? bal.byAccount : bal.byAccountForeign)[id] ?? 0;
+    // A peso investment account: its cash is what the movements add up to minus what its positions took out of it.
+    if (account.bucket === "invertido" && account.currency === "ARS") current = investedByAccount(bal.byAccount, [id], (await portfolio(d, userId)).valued).cash[id]!;
+    const diffCents = balanceCents - current;
+    if (!diffCents) return c.json({ id: null, diffCents: 0 });
+    if (!Number.isSafeInteger(diffCents)) throw fail(400, "El monto es demasiado grande");
+    const [row] = await d
+      .insert(movements)
+      .values({ userId, kind: "ajuste", status: "real", date: today, cashDate: today, accountId: id, amountCents: diffCents, currency: account.currency, note: "Corrección de saldo", source: "manual" })
+      .returning({ id: movements.id });
+    return c.json({ id: row!.id, diffCents }, 201);
   })
 
   // Statements of a card: dates by rule, replaced by the real ones where the user corrected them.

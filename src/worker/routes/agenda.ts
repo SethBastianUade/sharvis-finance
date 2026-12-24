@@ -72,7 +72,7 @@ export const agenda = new Hono<AppEnv>()
       paidMap(d, ctx.userId),
     ]);
     const unpaid = await unpaidRows(d, ctx, paid, today);
-    const due = dueItems(ctx.adjust(merge(stored, unpaid, ctx.virtual(until)), today), ctx.accs, bal.byBucket.disponible, today, until, paid);
+    const due = dueItems(ctx.adjust(ctx.markSkipFinal(merge(stored, unpaid, ctx.virtual(until))), today), ctx.accs, bal.byBucket.disponible, today, until, paid);
     // Omitted months that can be undone: from the start of last month (recent overdue ones) through `until`.
     const skipped = ctx.skipped(monthRange(addMonth(today.slice(0, 7), -1)).from, until).sort((a, b) => a.cashDate.localeCompare(b.cashDate)).map((r) => ({
       seriesId: r.seriesId, seriesIndex: r.seriesIndex, date: r.date, cashDate: r.cashDate, conceptName: r.conceptName, note: r.note, amountCents: r.amountCents, kind: r.kind,
@@ -111,7 +111,7 @@ export const agenda = new Hono<AppEnv>()
       rows(d, ctx.userId, or(and(gte(t.cashDate, from < today ? from : today), lte(t.cashDate, to)), and(eq(t.status, "previsto"), lt(t.cashDate, today)))),
       paidMap(d, ctx.userId),
     ]);
-    const all = ctx.adjust(merge(stored, await unpaidRows(d, ctx, paid, today), ctx.virtual(to)), today);
+    const all = ctx.adjust(ctx.markSkipFinal(merge(stored, await unpaidRows(d, ctx, paid, today), ctx.virtual(to))), today);
     let opening: number;
     if (from <= today) {
       opening = (await balancesAt(d, ctx, addDays(from, -1))).byBucket.disponible;
@@ -230,18 +230,26 @@ export const agenda = new Hono<AppEnv>()
     }
     const sid = m.seriesId;
     const skip = d.insert(seriesSkips).values({ seriesId: sid, userId, seriesIndex: m.seriesIndex! }).onConflictDoNothing();
-    const others = await d.select({ n: sql<number>`count(*)`, first: sql<number>`min(${t.seriesIndex})` }).from(t).where(eq(t.seriesId, sid)).get();
-    if (found.total === null && (others?.n ?? 0) === 1) {
-      // The only stored row of an endless series is also its template: move it to the next month instead of
-      // deleting it, so the series keeps going.
+    const stored = await d.select().from(t).where(eq(t.seriesId, sid)).orderBy(t.seriesIndex);
+    const first = stored[0]!.seriesIndex!;
+    if (m.seriesIndex === first) {
+      // Virtual months start at the first stored row: if the next month is not stored, move the row there instead of
+      // deleting it, so the months after it don't vanish.
       const skipped = new Set((await d.select().from(seriesSkips).where(eq(seriesSkips.seriesId, sid))).map((k) => k.seriesIndex));
       let k = m.seriesIndex! + 1;
       while (skipped.has(k)) k++;
-      const account = (await d.select().from(accounts).where(eq(accounts.id, m.accountId)).get())!;
-      const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
-      const date = addMonths(m.date, k - m.seriesIndex!);
-      await d.batch([skip, d.update(t).set({ seriesIndex: k, date, cashDate: cashDateFor(date, account, 0, overrides) }).where(eq(t.id, m.id))]);
-      return c.json({ skipped: 1, undo: null });
+      if ((found.total === null || k <= found.total) && !stored.some((r) => r.seriesIndex === k)) {
+        // It takes the latest row's values, which is what that month was showing.
+        const { accountId, toAccountId, conceptId, amountCents, myShareCents, currency, note } = stored.at(-1)!;
+        const account = (await d.select().from(accounts).where(eq(accounts.id, accountId)).get())!;
+        const overrides = account.kind === "tarjeta" ? await loadOverrides(d, account.id) : {};
+        const date = addMonths(m.date, k - m.seriesIndex!);
+        await d.batch([
+          skip,
+          d.update(t).set({ seriesIndex: k, date, cashDate: cashDateFor(date, account, 0, overrides), accountId, toAccountId, conceptId, amountCents, myShareCents, currency, note }).where(eq(t.id, m.id)),
+        ]);
+        return c.json({ skipped: 1, undo: null });
+      }
     }
     await d.batch([
       d.delete(t).where(eq(t.id, m.id)),
@@ -249,7 +257,7 @@ export const agenda = new Hono<AppEnv>()
       d.delete(series).where(and(eq(series.id, sid), sql`NOT EXISTS (SELECT 1 FROM ${t} WHERE ${t.seriesId} = ${sid})`)),
     ]);
     // Removing the skip brings a month back only as a virtual occurrence, which starts after the first stored row.
-    const undo = (others?.first ?? 0) < m.seriesIndex! ? { seriesId: sid, seriesIndex: m.seriesIndex! } : null;
+    const undo = first < m.seriesIndex! ? { seriesId: sid, seriesIndex: m.seriesIndex! } : null;
     return c.json({ skipped: 1, undo });
   })
 

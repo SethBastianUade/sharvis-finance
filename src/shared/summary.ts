@@ -217,6 +217,20 @@ export function monthlySummary(rows: SummaryRow[], month: string): MonthSummary 
   return s;
 }
 
+/**
+ * The month of `day` up to that day against the previous month up to the same day (clamped to its last one), for both
+ * figures: "Consumiste" by purchase date, "Pagás" by cash date. Same rules as `monthlySummary`, so a subset of it.
+ */
+export function toDateSummary(rows: SummaryRow[], day: IsoDate) {
+  const prevDay = addMonths(day, -1);
+  const upTo = (date: IsoDate) => ({
+    consumisteCents: monthlySummary(rows.filter((r) => r.date <= date), date.slice(0, 7)).consumisteCents,
+    gastoCents: monthlySummary(rows.filter((r) => r.cashDate <= date), date.slice(0, 7)).gastosMyShareCents,
+  });
+  const now = upTo(day), prev = upTo(prevDay);
+  return { day, prevDay, ...now, consumistePrevCents: prev.consumisteCents, gastoPrevCents: prev.gastoCents };
+}
+
 export interface ProjectionMonth {
   month: string;
   /** Ingresos + reintegros of the month. */

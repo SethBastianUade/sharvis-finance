@@ -11,6 +11,7 @@ import { Agenda } from "./screens/Agenda";
 import { Cuentas } from "./screens/Cuentas";
 import { Gastos } from "./screens/Gastos";
 import { LoadError } from "./components/LoadError";
+import { Icon } from "./components/Icon";
 import { RadialShader } from "./components/RadialShader";
 import { Proyeccion } from "./screens/Proyeccion";
 import { Cobertura } from "./screens/Cobertura";
@@ -57,7 +58,7 @@ function App() {
     <div onClick={onLinkClick}>
       <Fragment key={gen}>
       {path === "/movimientos" ? (
-        <Movimientos key={full} />
+        <Movimientos key={path} />
       ) : acct ? (
         <Movimientos key={path} accountId={acct[1]!} />
       ) : path === "/inversiones" || (path === "/cuentas" && full.includes("bucket=invertido")) ? (
@@ -174,48 +175,20 @@ function Login({ onDone }: { onDone: (me: Me) => void }) {
   );
 }
 
-const icons = {
-  home: <path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z" />,
-  wallet: (
-    <>
-      <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H19v4" />
-      <path d="M3 7.5V18a2 2 0 0 0 2 2h15V9H5.5A2.5 2.5 0 0 1 3 7.5Z" />
-      <path d="M16.5 14.5h.01" />
-    </>
-  ),
-  calendar: (
-    <>
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M3 10h18M8 3v4M16 3v4" />
-    </>
-  ),
-  gear: (
-    <>
-      <circle cx="12" cy="12" r="3.2" />
-      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-    </>
-  ),
-};
-const Icon = ({ d }: { d: keyof typeof icons }) => (
-  <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-    {icons[d]}
-  </svg>
-);
-
 function Nav({ path }: { path: string }) {
   const cur = (p: string) =>
-    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/movimientos" || path === "/inversiones")) || (p === "/" && (path === "/gastos" || path === "/proyeccion" || path === "/cobertura")) ? "page" : undefined;
+    path === p || (p === "/cuentas" && (path.startsWith("/cuentas/") || path === "/inversiones" || path === "/ajustes")) || (p === "/" && (path === "/gastos" || path === "/proyeccion" || path === "/cobertura")) ? "page" : undefined;
   return (
     <nav class="nav" aria-label="Principal">
-      <a href="/" aria-current={cur("/")}><Icon d="home" />Inicio</a>
-      <a href="/cuentas" aria-current={cur("/cuentas")}><Icon d="wallet" />Cuentas</a>
+      <a href="/" aria-current={cur("/")}><Icon name="home" />Inicio</a>
+      <a href="/movimientos" aria-current={cur("/movimientos")}><Icon name="list" />Movimientos</a>
       <a href="/cargar" aria-label="Cargar movimiento" aria-current={cur("/cargar")}>
         <span class="plus">
           <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
         </span>
       </a>
-      <a href="/agenda" aria-current={cur("/agenda")}><Icon d="calendar" />Agenda</a>
-      <a href="/ajustes" aria-current={cur("/ajustes")}><Icon d="gear" />Ajustes</a>
+      <a href="/agenda" aria-current={cur("/agenda")}><Icon name="calendar" />Agenda</a>
+      <a href="/cuentas" aria-current={cur("/cuentas")}><Icon name="wallet" />Cuentas</a>
     </nav>
   );
 }

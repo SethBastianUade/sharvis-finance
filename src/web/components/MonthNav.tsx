@@ -8,20 +8,23 @@ const Arrow = ({ d }: { d: string }) => (
   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d={d} /></svg>
 );
 
-/** `month` is YYYY-MM, or null while the screen does not know it yet (the arrows wait). */
-export function MonthNav({ month, onChange }: { month: string | null; onChange: (m: string) => void }) {
+/**
+ * `month` is YYYY-MM, or null while the screen does not know it yet (the arrows wait). `all`: a search over every month;
+ * the row keeps its height, so what is below does not move.
+ */
+export function MonthNav({ month, all, onChange }: { month: string | null; all?: boolean; onChange: (m: string) => void }) {
   const now = todayAR().slice(0, 7);
   return (
-    <div class="month-nav" role="group" aria-label="Mes">
+    <div class={all ? "month-nav all" : "month-nav"} role="group" aria-label="Mes">
       <button type="button" class="icon-btn" aria-label="Mes anterior" disabled={!month} onClick={() => month && onChange(addMonth(month, -1))}>
         <Arrow d="m15 6-6 6 6 6" />
       </button>
-      <span class="month-label" aria-live="polite">{month ? monthTitle(month) : ""}</span>
+      <span class="month-label" aria-live="polite">{all ? "Todos los meses" : month ? monthTitle(month) : ""}</span>
       <button type="button" class="icon-btn" aria-label="Mes siguiente" disabled={!month} onClick={() => month && onChange(addMonth(month, 1))}>
         <Arrow d="m9 6 6 6-6 6" />
       </button>
       {/* Always laid out (hidden on the current month) so the label never shifts when it appears. */}
-      <button type="button" class="month-today" aria-label="Volver al mes actual" hidden={!month || month === now} onClick={() => onChange(now)}>Hoy</button>
+      <button type="button" class="month-today" aria-label="Volver al mes actual" hidden={all || !month || month === now} onClick={() => onChange(now)}>Hoy</button>
     </div>
   );
 }

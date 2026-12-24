@@ -39,6 +39,12 @@ export interface Summary {
     inflationAdjust: InflationAdjust;
     /** Some amount of this month was inflated by the user's setting. */
     adjusted: boolean;
+    /** Current month only: month-to-date against the previous month to the same day. */
+    toDate: null | {
+      day: string; prevDay: string;
+      consumisteCents: number; consumistePrevCents: number;
+      gastoCents: number; gastoPrevCents: number;
+    };
   };
   summary: {
     ingresosCents: number;
@@ -74,7 +80,7 @@ export interface Runway {
 }
 export type InflationAdjust = "none" | "gastos" | "ingresos" | "ambos";
 export interface Balances {
-  accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number; investedCents?: number }[];
+  accounts: { id: number; name: string; kind: string; bucket: string | null; currency: Currency; balanceCents: number; investedCents?: number; /** Invertido only: cash without positions, in the account's currency. */ cashCents?: number }[];
   cards: { id: number; name: string; debtCents: number; nextDueDate: string | null; nextDueCents: number; paysFromAccountId: number | null }[];
   buckets: { disponible: number; invertido: number; prestado: number };
   totalDisponibleCents: number;
@@ -99,6 +105,7 @@ export interface Movement {
   toAccountName: string | null;
   conceptId: number | null;
   conceptName: string | null;
+  groupName: string | null;
   amountCents: number;
   myShareCents: number | null;
   currency: Currency;
@@ -134,8 +141,11 @@ export interface AgendaRow {
   seriesKind: "cuotas" | "repeticion" | null;
   conceptId: number | null;
   conceptName: string | null;
+  groupName: string | null;
   note: string | null;
   virtual?: true;
+  /** Set on a pending stored row whose omission cannot be undone. */
+  skipFinal?: true;
   /** Set when the amount was inflated by the user's setting: the amount before. */
   nominalCents?: number;
   inflationMissing?: boolean;

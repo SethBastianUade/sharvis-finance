@@ -1,4 +1,4 @@
-import { and, desc, eq, gte, inArray, like, lte, or, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { Hono } from "hono";
@@ -6,8 +6,9 @@ import { z } from "zod";
 import { arsFromUsd } from "../../shared/fx";
 import { isIsoDate, monthRange, todayAR } from "../../shared/dates";
 import { patchRow, planMovement, type Kind } from "../../shared/movements";
+import { fold } from "../../shared/text";
 import * as schema from "../db/schema";
-import { accounts, concepts, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series, seriesSkips } from "../db/schema";
+import { accounts, concepts, groups, MOVEMENT_KINDS, MOVEMENT_STATUSES, movements as t, series, seriesSkips } from "../db/schema";
 import { loadOverrides } from "../cards";
 import { getOficial } from "../fx";
 import { db, uid, type AppEnv } from "../env";
@@ -66,7 +67,15 @@ const listQuery = z.object({
   groupId: z.coerce.number().int().positive().optional(),
   // "cash" filters the range on cash_date, like the monthly summary (card purchases land in the month they are paid).
   by: z.enum(["date", "cash"]).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
 });
+
+// D1 has no unaccent and its lower() is ASCII only. Inlined as literals: bound params are capped at 100 per query.
+const ACCENTS = [["a", "áàâäã"], ["e", "éèêë"], ["i", "íìîï"], ["o", "óòôöõ"], ["u", "úùûü"], ["n", "ñ"], ["c", "ç"]]
+  .flatMap(([plain, marked]) => [...marked!, ...marked!.toUpperCase()].map((from) => [plain!, from]));
+const folded = (col: AnyColumn) => ACCENTS.reduce((x, [to, from]) => sql`replace(${x}, ${sql.raw(`'${from}', '${to}'`)})`, sql`lower(${col})`);
+// instr, not LIKE: D1 rejects LIKE patterns over 50 bytes, and here % and _ are literal with no escaping.
+const contains = (col: AnyColumn, q: string) => sql`instr(${folded(col)}, ${q}) > 0`;
 
 const scopeOf = (v: string | undefined) => {
   if (v === undefined || v === "one" || v === "future") return v ?? "one";
@@ -120,7 +129,9 @@ export const movements = new Hono<AppEnv>()
     const r = listQuery.safeParse(c.req.query());
     if (!r.success) throw fail(400, r.error.issues.map((i) => i.message).join("; "));
     const f = r.data;
-    const range = f.month ? monthRange(f.month) : f.from || f.to ? { from: f.from, to: f.to } : monthRange(todayAR().slice(0, 7));
+    const q = fold(f.q ?? "");
+    // A search with no dates looks through every month.
+    const range = f.month ? monthRange(f.month) : f.from || f.to || q ? { from: f.from, to: f.to } : monthRange(todayAR().slice(0, 7));
     const col = f.by === "cash" ? t.cashDate : t.date;
     const where: (SQL | undefined)[] = [
       eq(t.userId, uid(c)),
@@ -130,13 +141,13 @@ export const movements = new Hono<AppEnv>()
       f.kind ? eq(t.kind, f.kind) : undefined,
       f.status ? eq(t.status, f.status) : undefined,
       f.accountId ? or(eq(t.accountId, f.accountId), eq(t.toAccountId, f.accountId)) : undefined,
-      f.q ? or(like(t.note, `%${f.q}%`), like(concepts.name, `%${f.q}%`)) : undefined,
+      q ? or(contains(t.note, q), contains(concepts.name, q)) : undefined,
     ];
     const rows = await db(c)
       .select({
         id: t.id, kind: t.kind, status: t.status, date: t.date, cashDate: t.cashDate,
         accountId: t.accountId, accountName: accounts.name, toAccountId: t.toAccountId, toAccountName: toAcc.name,
-        conceptId: t.conceptId, conceptName: concepts.name, amountCents: t.amountCents, myShareCents: t.myShareCents,
+        conceptId: t.conceptId, conceptName: concepts.name, groupName: groups.name, amountCents: t.amountCents, myShareCents: t.myShareCents,
         currency: t.currency, origCurrency: t.origCurrency, origAmountCents: t.origAmountCents, fxRateE6: t.fxRateE6, seriesId: t.seriesId, seriesIndex: t.seriesIndex, seriesTotal: series.total, seriesKind: series.kind,
         note: t.note, source: t.source, statementDueDate: t.statementDueDate,
       })
@@ -144,9 +155,11 @@ export const movements = new Hono<AppEnv>()
       .innerJoin(accounts, eq(accounts.id, t.accountId))
       .leftJoin(toAcc, eq(toAcc.id, t.toAccountId))
       .leftJoin(concepts, eq(concepts.id, t.conceptId))
+      .leftJoin(groups, eq(groups.id, concepts.groupId))
       .leftJoin(series, eq(series.id, t.seriesId))
       .where(and(...where))
-      .orderBy(desc(t.date), desc(t.id));
+      .orderBy(desc(t.date), desc(t.id))
+      .limit(f.limit ?? -1);
     return c.json(rows);
   })
 

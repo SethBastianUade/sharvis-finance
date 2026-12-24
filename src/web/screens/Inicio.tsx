@@ -16,13 +16,15 @@ import { convProjection, RealChip, RealTag, useRealView } from "../real";
 import { MonthNav } from "../components/MonthNav";
 import { SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
+import { Icon, Tile } from "../components/Icon";
+import { movementIcon } from "../icons";
 import { dismissed, FirstSteps } from "../components/FirstSteps";
 import { showFirstSteps } from "../../shared/onboarding";
 
 const MONTHS = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const short = (m: string) => MONTHS[Number(m.slice(5)) - 1]!;
-const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
+const long = (m: string) => MONTHS_LONG[Number(m.slice(5, 7)) - 1]!;
 const shortDate = (iso: string) => `${Number(iso.slice(8))} ${short(iso.slice(0, 7))}`;
 /** Whole pesos with "$" glued to the number, so a wrapped footer never splits them. */
 const glued = (cents: number) => formatMoney(cents, "ARS", true).replace(/ /g, "\u00a0");
@@ -50,7 +52,10 @@ interface Kpi { title: string; cents: number; footer: string; to: string; cta: s
 function kpis(s: Summary, b: Balances | null, r: Runway | null, c: (cents: number, month: string) => number, real: boolean): Kpi[] {
   const k = s.kpis, m = s.month;
   const tag = real ? " · en pesos de hoy" : "";
-  const vsPrev = k.gastoChangeBp === null ? "sin mes anterior" : `${pct(k.gastoChangeBp)} vs ${short(addMonth(m, -1))}`;
+  // Current month: up to today against the same day of last month, and nothing when there is no base.
+  const vsPrev = k.toDate
+    ? k.gastoChangeBp === null ? "" : ` · al ${Number(k.toDate.day.slice(8))}: ${pct(k.gastoChangeBp)} vs.\u00a0${short(addMonth(m, -1))}`
+    : ` · ${k.gastoChangeBp === null ? "sin mes anterior" : `${pct(k.gastoChangeBp)} vs ${short(addMonth(m, -1))}`}`;
   const vsCpi = k.cpi ? ` · IPC ${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? " (esperado)" : ""}` : "";
   const runway: Kpi[] = r
     ? [{
@@ -66,7 +71,7 @@ function kpis(s: Summary, b: Balances | null, r: Runway | null, c: (cents: numbe
     : { title: "Disponible\nhoy", cents: b ? b.availableAfterCardsCents : k.disponibleCents, footer: "En bancos y billeteras", to: "/cuentas", cta: "Ver cuentas" };
   return [
     first,
-    { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte · ${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}`, cta: "Ver gastos" },
+    { title: `Pagás en\n${long(m)}`, cents: c(k.gastoCents, m), footer: `Tu parte${vsPrev}${vsCpi}${tag}`, to: `/gastos?month=${m}`, cta: "Ver gastos" },
     { title: `Ingresos de\n${long(m)}`, cents: c(k.ingresosCents, m), footer: "Sin reintegros; el sueldo cuenta el mes que paga" + tag, to: `/movimientos?kind=ingreso&month=${m}`, cta: "Ver ingresos" },
     { title: `Resultado de\n${long(m)}`, cents: c(k.finDeMes.cents, m), signed: true, footer: (k.finDeMes.kind === "real" ? "Lo que entró menos lo que salió" : "Proyectado, con lo previsto") + (k.adjusted ? " · ajustado por inflación" : "") + tag, to: `/proyeccion?month=${m}`, cta: "Ver proyección" },
     ...runway,
@@ -112,6 +117,7 @@ export function Inicio({ userId }: { userId: number }) {
       <main class="screen">
         <div class="top"><h1>Inicio</h1></div>
         <FirstSteps userId={userId} onSkip={() => setSkipped(true)} />
+        <SettingsLink />
       </main>
     );
   }
@@ -167,7 +173,16 @@ export function Inicio({ userId }: { userId: number }) {
           <ProjectionChart p={convProjection(proj, v.c)} real={v.on} />
         </section>
       )}
+      <SettingsLink />
     </main>
+  );
+}
+
+function SettingsLink() {
+  return (
+    <p style={{ marginTop: 18 }}>
+      <a href="/ajustes" class="link" style={{ display: "inline-flex", alignItems: "center", gap: 6, paddingLeft: 0 }}><Icon name="gear" size={18} />Ajustes</a>
+    </p>
   );
 }
 
@@ -266,6 +281,7 @@ function ComingRow({ line, today, names }: { line: Line; today: string; names: M
   const v = line.effectCents;
   return (
     <a href="/agenda" class="item">
+      <Tile name={statement ? "card" : movementIcon(r)} />
       <span class="grow">
         <span class="title">{statement ? names.get(line.accountId) ?? "Tarjeta" : rowTitle(r, names)}</span>
         <span class="sub">{when}{where ? ` · ${where}` : ""}</span>
@@ -305,6 +321,7 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
   const { c } = useRealView();
   const m = s.month;
   const real = s.kpis.consumoRealChangeBp;
+  const td = s.kpis.toDate;
   const t = {
     ...s.summary,
     ingresosCents: c(s.summary.ingresosCents, m), gastosMyShareCents: c(s.summary.gastosMyShareCents, m), reintegrosCents: c(s.summary.reintegrosCents, m),
@@ -345,8 +362,9 @@ function MonthSummary({ s, onMonth }: { s: Summary; onMonth: (m: string) => void
       {result !== t.netCents && <p class="muted" style={{ margin: "4px 0 0" }}>Incluye lo vencido de meses anteriores.</p>}
       {real !== null && (
         <p class="muted" style={{ margin: "8px 0 0" }}>
-          {capital(long(m))} vs. {long(addMonth(m, -1))}, ajustado por inflación:{" "}
-          <strong>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>.
+          {td ? `Al ${Number(td.day.slice(8))} de ${long(m)}, descontando la inflación:` : `${capital(long(m))} vs. ${long(addMonth(m, -1))}, ajustado por inflación:`}{" "}
+          <strong>consumiste {(Math.abs(real) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {real > 0 ? "más" : "menos"}</strong>
+          {td && ` que al ${Number(td.prevDay.slice(8))} de ${long(td.prevDay)}`}.
         </p>
       )}
       <SpendHelp />

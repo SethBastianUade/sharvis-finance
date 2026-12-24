@@ -8,7 +8,7 @@ import { z } from "zod";
 import { addMonth, monthRange, todayAR, type IsoDate } from "../../shared/dates";
 import { adjustRows, rateFor, realChangeBp, type AdjustMode, type InflationRow } from "../../shared/inflation";
 import { cashDateFor } from "../../shared/movements";
-import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, summaryMonth, type FlowRow, type SeriesRow } from "../../shared/summary";
+import { balances, expandSeries, monthlySummary, projection, skipKey, statementKey, statements, summaryMonth, toDateSummary, type FlowRow, type SeriesRow } from "../../shared/summary";
 import { essentialLevel, plannedFlows, runway } from "../../shared/runway";
 import type { AgendaRow } from "../../shared/agenda";
 import type { Overrides } from "../../shared/cards";
@@ -120,6 +120,12 @@ export async function context(d: Db, userId: number) {
     /** Skipped occurrences with a cash date in [from, until]: the same expansion, keeping only what was skipped. */
     skipped: (from: IsoDate, until: IsoDate): AgendaRow[] =>
       expandSeries(stored, new Set(), until, cashDateOf).filter((r) => r.cashDate >= from && skipSet.has(skipKey(r.seriesId, r.seriesIndex))),
+    /** Flags the pending stored rows whose omission cannot be undone: one-offs and the first stored month of a series. */
+    markSkipFinal: (list: AgendaRow[]): AgendaRow[] =>
+      list.map((r) =>
+        r.id !== null && r.status !== "real" && (r.seriesKind !== "repeticion" || bySeries.get(r.seriesId!)!.every((x) => x.seriesIndex! >= r.seriesIndex!))
+          ? { ...r, skipFinal: true }
+          : r),
     /** Future recurring amounts inflated as the user's setting says; everything else unchanged. */
     adjust: (list: AgendaRow[], today: IsoDate): AgendaRow[] => adjustRows(list, mode, infl as InflationRow[], today, baseMonthOf),
   };
@@ -128,7 +134,7 @@ export async function context(d: Db, userId: number) {
 export type Ctx = Awaited<ReturnType<typeof context>>;
 
 /** Real balances on `asOf` (cash date), summed in SQL. */
-export async function balancesAt(d: Db, ctx: Ctx, asOf: IsoDate) {
+export async function balancesAt(d: Db, ctx: Pick<Ctx, "userId" | "accs">, asOf: IsoDate) {
   const agg = await d
     .select({ kind: m.kind, accountId: m.accountId, toAccountId: m.toAccountId, currency: m.currency, amountCents: sql<number>`sum(${m.amountCents})` })
     .from(m)
@@ -233,6 +239,10 @@ export const summaryRoutes = new Hono<AppEnv>()
       end = { cents: p.months.at(-1)!.netCents, kind: "proyectado" };
     }
     const cpi = rateFor(month, ctx.inflation);
+    // The month in progress is compared up to the same day; any other month, whole against whole.
+    const toDate = month === current ? toDateSummary(all, today) : null;
+    const [consumo, consumoPrev] = toDate ? [toDate.consumisteCents, toDate.consumistePrevCents] : [summary.consumisteCents, previous.consumisteCents];
+    const [gasto, gastoPrev] = toDate ? [toDate.gastoCents, toDate.gastoPrevCents] : [summary.gastosMyShareCents, previous.gastosMyShareCents];
     bal = await withInvested(d, ctx.userId, ctx.accs, bal);
     // Inicio's first steps show until the user records a gasto or ingreso.
     const started = !!(await d.select({ id: m.id }).from(m).where(and(eq(m.userId, ctx.userId), inArray(m.kind, ["gasto", "ingreso"]))).limit(1).get());
@@ -246,11 +256,12 @@ export const summaryRoutes = new Hono<AppEnv>()
         prestadoCents: bal.byBucket.prestado,
         gastoCents: summary.gastosMyShareCents,
         gastoPrevCents: previous.gastosMyShareCents,
-        gastoChangeBp: previous.gastosMyShareCents > 0 ? Math.round((summary.gastosMyShareCents / previous.gastosMyShareCents - 1) * 10_000) : null,
-        gastoRealChangeBp: realChangeBp(summary.gastosMyShareCents, previous.gastosMyShareCents, cpi?.pctBp ?? null),
+        gastoChangeBp: gastoPrev > 0 ? Math.round((gasto / gastoPrev - 1) * 10_000) : null,
+        gastoRealChangeBp: realChangeBp(gasto, gastoPrev, cpi?.pctBp ?? null),
         consumisteCents: summary.consumisteCents,
-        consumoChangeBp: previous.consumisteCents > 0 ? Math.round((summary.consumisteCents / previous.consumisteCents - 1) * 10_000) : null,
-        consumoRealChangeBp: realChangeBp(summary.consumisteCents, previous.consumisteCents, cpi?.pctBp ?? null),
+        consumoChangeBp: consumoPrev > 0 ? Math.round((consumo / consumoPrev - 1) * 10_000) : null,
+        consumoRealChangeBp: realChangeBp(consumo, consumoPrev, cpi?.pctBp ?? null),
+        toDate,
         cpi,
         ingresosCents: summary.ingresosCents,
         finDeMes: end,
@@ -335,6 +346,7 @@ export const summaryRoutes = new Hono<AppEnv>()
     const accountList = ctx.accs
       .filter((a) => a.kind !== "tarjeta" && a.active)
       .map((a) => ({ id: a.id, name: a.name, kind: a.kind, bucket: a.bucket, currency: a.currency, balanceCents: (a.currency === "ARS" ? bal.byAccount : bal.byAccountForeign)[a.id] ?? 0,
+        ...(a.bucket === "invertido" ? { cashCents: (a.currency === "ARS" ? (bal.cash ?? bal.byAccount) : bal.byAccountForeign)[a.id] ?? 0 } : {}),
         // A dollar account's positions are valued in pesos and do count in the totals.
         ...(a.currency !== "ARS" && bal.byAccount[a.id] ? { investedCents: bal.byAccount[a.id] } : {}) }));
     return c.json({

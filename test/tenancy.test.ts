@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../src/worker/auth/password";
 import { app } from "../src/worker/index";
 import { templateSql } from "../scripts/lib/template.ts";
-import { addMonth, todayAR } from "../src/shared/dates";
+import { addMonth, monthRange, todayAR } from "../src/shared/dates";
 import { d1, migratedDb } from "./d1-shim";
 
 let db: DatabaseSync;
@@ -178,6 +178,117 @@ describe("multi-tenant isolation", () => {
     due = (await call(a, "GET", "/agenda/due")).body;
     expect(due.skipped).toEqual([]);
     expect(overdueKeys(due)).toContain(`v:${seriesId}:2`);
+  });
+
+  it("searches all months ignoring case, accents and ñ, taking % literally, never across users", async () => {
+    const cafe = (await call(a, "POST", "/concepts", { name: "Café", groupId: group, kind: "gasto" })).body.id;
+    await call(a, "POST", "/movements", { kind: "gasto", date: "2020-03-05", accountId: bank, conceptId: cafe, amountCents: 111 });
+    await call(a, "POST", "/movements", { kind: "gasto", date: "2026-12-02", accountId: bank, conceptId: concept, amountCents: 222, note: "Cena de AÑO nuevo" });
+    await call(a, "POST", "/movements", { kind: "gasto", date: "2026-12-03", accountId: bank, conceptId: concept, amountCents: 333, note: "50% off" });
+    const found = async (who: string, qs: string) => (await call(who, "GET", `/movements?${qs}`)).body.map((m: any) => m.amountCents);
+    expect(await found(a, "q=cafe")).toEqual([111]);
+    expect(await found(a, "q=CAF%C3%89")).toEqual([111]);
+    expect(await found(a, "q=ano")).toEqual([222]);
+    await call(a, "POST", "/movements", { kind: "gasto", date: "2020-03-06", accountId: bank, conceptId: concept, amountCents: 444, note: "Repuesto Citroën, FAÇADE" });
+    expect(await found(a, "q=Citro%C3%ABn")).toEqual([444]);
+    expect(await found(a, "q=facade")).toEqual([444]);
+    expect(await found(a, "q=%25")).toEqual([333]);
+    expect(await found(a, "q=_")).toEqual([]);
+    expect(await found(a, "q=cafe&month=2026-12")).toEqual([]);
+    expect(await found(a, "q=e&limit=2")).toEqual([333, 222]);
+    expect((await call(a, "GET", "/movements?q=cafe")).body[0].groupName).toBe("Comida");
+    expect(await found(b, "q=cafe")).toEqual([]);
+  });
+
+  it("corrects a balance with an ajuste for the difference, only on the caller's money accounts", async () => {
+    const path = `/accounts/${bank}/balance`;
+    expect((await call(b, "POST", path, { balanceCents: 1 })).status).toBe(404);
+    expect((await call(a, "POST", `/accounts/${card}/balance`, { balanceCents: 1 })).status).toBe(400);
+    const up = await call(a, "POST", path, { balanceCents: 700_000 });
+    expect([up.status, up.body.diffCents]).toEqual([201, 200_000]);
+    const down = await call(a, "POST", path, { balanceCents: -5_000 });
+    expect([down.status, down.body.diffCents]).toEqual([201, -705_000]);
+    expect((await call(a, "POST", path, { balanceCents: -5_000 })).body).toEqual({ id: null, diffCents: 0 });
+    expect(db.prepare("SELECT kind, status, date, note, amount_cents AS cents FROM movements WHERE id = ?").get(down.body.id))
+      .toEqual({ kind: "ajuste", status: "real", date: todayAR(), note: "Corrección de saldo", cents: -705_000 });
+    await call(a, "PATCH", `/accounts/${bank}`, { active: false });
+    expect((await call(a, "POST", path, { balanceCents: 0 })).status).toBe(400);
+  });
+
+  it("corrects the cash of an investment account apart from its positions, in its own currency", async () => {
+    const account = async (name: string, currency: string) => (await call(a, "POST", "/accounts", { name, kind: "broker", bucket: "invertido", currency })).body.id;
+    const ars = await account("Broker", "ARS"), usd = await account("Broker USD", "USD");
+    const manual = { type: "otro", ticker: "ABC", quantityE8: 1e8, avgPriceE6: 500e6, priceMode: "manual", manualPriceE6: 500e6 };
+    await call(a, "POST", "/investments", { ...manual, accountId: ars, funding: { mode: "cash" } });
+    await call(a, "POST", "/investments", { ...manual, accountId: usd, funding: { mode: "none" } });
+    const rows = async () => Object.fromEntries((await call(a, "GET", "/balances")).body.accounts.map((x: any) => [x.id, x]));
+    expect((await rows())[ars]).toMatchObject({ cashCents: -50_000, balanceCents: 0 });
+    expect((await call(a, "POST", `/accounts/${ars}/balance`, { balanceCents: 10_000 })).body.diffCents).toBe(60_000);
+    expect((await call(a, "POST", `/accounts/${usd}/balance`, { balanceCents: 12_300 })).body.diffCents).toBe(12_300);
+    const after = await rows();
+    expect(after[ars]).toMatchObject({ cashCents: 10_000, balanceCents: 60_000 });
+    expect(after[usd]).toMatchObject({ cashCents: 12_300, balanceCents: 12_300, investedCents: 50_000 });
+    expect(after[bank].cashCents).toBeUndefined();
+    const inv = (await call(a, "GET", "/investments")).body;
+    expect(inv.accounts.find((x: any) => x.id === usd)).toMatchObject({ cashCents: 12_300, totalCents: 50_000 });
+    expect(inv.totalCents).toBe(110_000);
+  });
+
+  it("flags as skipFinal exactly the pending rows whose omission returns no undo", async () => {
+    const month = todayAR().slice(0, 7);
+    const add = async (offset: number, repeat?: object) =>
+      (await call(a, "POST", "/movements", { kind: "gasto", status: "previsto", date: `${addMonth(month, offset)}-01`, accountId: bank, conceptId: concept, amountCents: 100, ...(repeat && { repeat }) })).body.ids as number[];
+    const [oneOff] = await add(0);
+    const [first, later] = await add(0, { mode: "months", months: 2 });
+    const [endless] = await add(0, { mode: "monthly" });
+    const lines = async () => {
+      const due = (await call(a, "GET", "/agenda/due")).body;
+      return [...due.overdue, ...due.days.flatMap((d: any) => d.lines)].flatMap((l: any) => l.rows);
+    };
+    const flags = new Map((await lines()).map((r: any) => [r.id, !!r.skipFinal]));
+    const weeks = (await call(a, "GET", `/agenda/weeks?month=${month}`)).body.blocks.flatMap((w: any) => w.lines).flatMap((l: any) => l.rows);
+    expect(weeks.find((r: any) => r.id === oneOff).skipFinal).toBe(true);
+    const virtual = (await lines()).find((r: any) => r.id === null);
+    expect(virtual.skipFinal).toBeUndefined();
+    // The later stored row goes first, while the first one is still there.
+    for (const [rowId, final] of [[oneOff, true], [later, false], [first, true], [endless, true]] as const) {
+      expect(flags.get(rowId!), `flag ${rowId}`).toBe(final);
+      expect((await call(a, "POST", "/agenda/skip", { type: "row", id: rowId })).body.undo === null, `undo ${rowId}`).toBe(final);
+    }
+    const undo = (await call(a, "POST", "/agenda/skip", { type: "virtual", seriesId: virtual.seriesId, seriesIndex: virtual.seriesIndex })).body.undo;
+    expect(undo).not.toBeNull();
+  });
+
+  it("moves the first stored month forward instead of dropping the unstored months after it", async () => {
+    const month = todayAR().slice(0, 7);
+    const [first] = (await call(a, "POST", "/movements", { kind: "gasto", status: "previsto", date: `${month}-01`, accountId: bank, conceptId: concept, amountCents: 100, repeat: { mode: "monthly" } })).body.ids;
+    const seriesId = (db.prepare("SELECT series_id AS s FROM movements WHERE id = ?").get(first) as { s: number }).s;
+    await call(a, "POST", "/agenda/confirm", { type: "virtual", seriesId, seriesIndex: 3 });
+    expect((await call(a, "POST", "/agenda/skip", { type: "row", id: first })).body.undo).toBeNull();
+    expect(db.prepare("SELECT series_index AS i, date FROM movements WHERE id = ?").get(first)).toEqual({ i: 2, date: `${addMonth(month, 1)}-01` });
+  });
+
+  it("compares the month in progress up to the same day, and a past month whole", async () => {
+    const today = todayAR(), month = today.slice(0, 7), last = addMonth(month, -1);
+    const gasto = (date: string, amountCents: number, status = "real") => call(a, "POST", "/movements", { kind: "gasto", status, date, accountId: bank, conceptId: concept, amountCents });
+    const user = (await signIn(3, "c@x.test"));
+    bank = (await call(user, "POST", "/accounts", { name: "Banco", kind: "banco", bucket: "disponible" })).body.id;
+    const g = (await call(user, "POST", "/groups", { name: "Comida" })).body.id;
+    concept = (await call(user, "POST", "/concepts", { name: "Super", groupId: g, kind: "gasto" })).body.id;
+    a = user;
+    await gasto(today, 300);
+    await gasto(`${last}-01`, 200);
+    // Later in the month than today, when the month still has such a day: out of the to-date comparison only.
+    const end = monthRange(month).to;
+    if (end > today) await gasto(end, 1000, "previsto");
+    const now = (await call(a, "GET", `/summary?month=${month}`)).body.kpis;
+    expect(now.toDate).toMatchObject({ day: today, consumisteCents: 300, consumistePrevCents: 200, gastoCents: 300, gastoPrevCents: 200 });
+    expect([now.consumoChangeBp, now.gastoChangeBp]).toEqual([5000, 5000]);
+    const before = (await call(a, "GET", `/summary?month=${last}`)).body.kpis;
+    expect(before.toDate).toBeNull();
+    expect(before.consumisteCents).toBe(200);
+    await gasto(`${addMonth(month, -2)}-28`, 400);
+    expect((await call(a, "GET", `/summary?month=${last}`)).body.kpis.consumoChangeBp).toBe(-5000);
   });
 
   it("keeps investment positions private and books a funded buy without double counting", async () => {

@@ -103,8 +103,9 @@ export function Inversiones() {
               <ul class="list">
                 {inv.accounts.map((a) => (
                   <li key={a.id} class="item" style={{ cursor: "default" }}>
-                    <span class="grow"><span class="title">{a.name}</span><span class="sub">total <span class="num">{formatMoney(a.totalCents, "ARS", true)}</span></span></span>
-                    <span class={`money ${a.cashCents < 0 ? "neg" : ""}`}>{formatMoney(a.cashCents, "ARS", true)}</span>
+                    {/* A dollar account's totalCents is only its positions, in pesos: never added to its dollar cash. */}
+                    <span class="grow"><span class="title">{a.name}</span><span class="sub">{a.currency === "USD" ? "inversiones" : "total"} <span class="num">{formatMoney(a.totalCents, "ARS", true)}</span></span></span>
+                    <span class={`money ${a.cashCents < 0 ? "neg" : ""}`}>{formatMoney(a.cashCents, a.currency, true)}</span>
                   </li>
                 ))}
               </ul>

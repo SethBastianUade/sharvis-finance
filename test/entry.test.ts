@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../src/shared/entry.ts";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, linksForNew, nameClash, onlyGroup, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../src/shared/entry.ts";
 
 const rows: RecentRow[] = [
   { id: 1, kind: "gasto", accountId: 10, conceptId: 100 },
@@ -69,5 +69,31 @@ describe("conceptsForAccount", () => {
   it("shows the unlinked ones everywhere else, never another account's", () => {
     expect(names(10)).toEqual(["UADE", "Super"]);
     expect(names(null)).toEqual(["UADE", "Super"]);
+  });
+});
+
+describe("creating a concept from the entry form", () => {
+  it("links it to the chosen account only when that account has its own concepts", () => {
+    const pool = [{ accountIds: [20] }, { accountIds: [] }];
+    expect(linksForNew(pool, 20)).toEqual([20]);
+    expect(linksForNew(pool, 10)).toEqual([]);
+    expect(linksForNew(pool, null)).toEqual([]);
+  });
+  it("preselects a group only when every concept uses the same one", () => {
+    expect(onlyGroup([{ groupId: 1 }, { groupId: 1 }])).toBe(1);
+    expect(onlyGroup([{ groupId: 1 }, { groupId: 2 }])).toBeNull();
+    expect(onlyGroup([])).toBeNull();
+  });
+  it("picks a name offered here and explains one that is not", () => {
+    const c = (name: string, over = {}) => ({ name, kind: "gasto", active: true, accountIds: [] as number[], ...over });
+    const all = [c("Café"), c("Viejo", { active: false }), c("Sueldo", { kind: "ingreso" }), c("Cuota", { accountIds: [20] }), c("Luz")];
+    const clash = (name: string) => nameClash(name, all, [all[0]!], ["gasto"]);
+    expect(clash(" cafe ")).toEqual({ pick: all[0] });
+    expect(clash("viejo")).toEqual({ message: "Ya existe «Viejo», pero está desactivado. Activalo en Ajustes." });
+    expect(clash("sueldo")).toEqual({ message: "Ya existe «Sueldo» como ingreso." });
+    expect(clash("cuota")).toEqual({ message: "Ya existe «Cuota» para otras cuentas." });
+    expect(clash("luz")).toMatchObject({ message: expect.stringContaining("sus propios conceptos") });
+    expect(clash("Nafta")).toBeNull();
+    expect(clash("")).toBeNull();
   });
 });

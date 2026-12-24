@@ -1,6 +1,7 @@
 // Smart defaults for the "Nuevo movimiento" form, derived from the user's recent movements.
 import { formatMoney, splitCents } from "./money.ts";
 import type { IsoDate } from "./dates.ts";
+import { fold } from "./text.ts";
 
 type EntryKind = "gasto" | "ingreso" | "transfer" | "ajuste";
 export interface RecentRow {
@@ -72,6 +73,40 @@ export function shareForEdit(amountCents: number, myShareCents: number): { mode:
 export function conceptsForAccount<C extends { accountIds: number[] }>(concepts: C[], accountId: number | null): C[] {
   const linked = accountId === null ? [] : concepts.filter((c) => c.accountIds.includes(accountId));
   return linked.length ? linked : concepts.filter((c) => c.accountIds.length === 0);
+}
+
+/**
+ * `accountIds` for a concept created while `accountId` is chosen. An account with linked concepts only offers those
+ * (see conceptsForAccount), so the new one must be linked to it. `pool`: active concepts of the form's kind.
+ */
+export function linksForNew(pool: { accountIds: number[] }[], accountId: number | null): number[] {
+  return accountId !== null && pool.some((c) => c.accountIds.includes(accountId)) ? [accountId] : [];
+}
+
+/** The group preselected for a new concept: the one every concept of `pool` uses, if there is exactly one. */
+export function onlyGroup(pool: { groupId: number }[]): number | null {
+  const ids = new Set(pool.map((c) => c.groupId));
+  return ids.size === 1 ? pool[0]!.groupId : null;
+}
+
+/**
+ * What a typed concept name collides with (names are unique per user): one `offered` here is just picked, any other
+ * gets a message saying where it is. `kinds`: the concept kinds of the form. Null when the name is free.
+ */
+export function nameClash<C extends { name: string; kind: string; active: boolean; accountIds: number[] }>(
+  name: string, all: C[], offered: C[], kinds: string[],
+): { pick: C } | { message: string } | null {
+  const wanted = fold(name);
+  const same = (c: C) => fold(c.name) === wanted;
+  const here = offered.find(same);
+  if (here) return { pick: here };
+  const c = all.find(same);
+  if (!c) return null;
+  const exists = `Ya existe «${c.name}»`;
+  if (!c.active) return { message: `${exists}, pero está desactivado. Activalo en Ajustes.` };
+  if (!kinds.includes(c.kind)) return { message: `${exists} como ${c.kind}.` };
+  if (c.accountIds.length) return { message: `${exists} para otras cuentas.` };
+  return { message: `${exists}, pero esta cuenta solo muestra sus propios conceptos. Cambialo en Ajustes.` };
 }
 
 export interface ListRow {

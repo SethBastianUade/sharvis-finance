@@ -12,7 +12,7 @@ import { Explain, SpendHelp } from "../components/SpendHelp";
 import { LoadError } from "../components/LoadError";
 
 const MONTHS_LONG = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
-const long = (m: string) => MONTHS_LONG[Number(m.slice(5)) - 1]!;
+const long = (m: string) => MONTHS_LONG[Number(m.slice(5, 7)) - 1]!;
 const pct = (bp: number) => `${bp > 0 ? "+" : bp < 0 ? "−" : ""}${(Math.abs(bp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}%`;
 /** A figure's variation against the month before `month`. */
 const change = (bp: number | null, month: string) => (bp === null ? "sin mes anterior" : `${pct(bp)} vs. ${long(addMonth(month, -1))}`);
@@ -38,6 +38,11 @@ export function Gastos() {
   const cur = s?.month ?? month;
   const k = s?.kpis;
   // Converted totals ("pesos de hoy"); percentages stay nominal vs nominal, which is what they compare.
+  // The month in progress is compared up to the same day.
+  const td = k?.toDate;
+  const toDateLine = (verb: string, cents: number, bp: number | null) =>
+    td && `Al ${Number(td.day.slice(8))} ${verb} ${formatMoney(v.c(cents, s!.month), "ARS", true).replace(/ /g, "\u00a0")} · ${
+      bp === null ? `sin gastos al ${Number(td.prevDay.slice(8))} de ${long(td.prevDay)}` : `${pct(bp)} vs. el ${Number(td.prevDay.slice(8))} de ${long(td.prevDay)}`}`;
   const t = s && {
     ...s.summary,
     gastosMyShareCents: v.c(s.summary.gastosMyShareCents, s.month), gastosCashCents: v.c(s.summary.gastosCashCents, s.month),
@@ -68,12 +73,12 @@ export function Gastos() {
           <section style={{ marginTop: 18 }}>
             <span class="eyebrow">Consumiste en {long(s.month)} <RealTag month={s.month} /></span>
             <strong class="figure">{formatMoney(t.consumisteCents, "ARS", true)}</strong>
-            <span class="change">{change(k.consumoChangeBp, s.month)}</span>
+            <span class="change">{td ? toDateLine("llevás", td.consumisteCents, k.consumoChangeBp) : change(k.consumoChangeBp, s.month)}</span>
             <div class="totals">
               <div>
                 <span class="sub">Pagás en {long(s.month)}</span>
                 <strong>{formatMoney(t.gastosMyShareCents, "ARS", true)}</strong>
-                <span class="change">{change(k.gastoChangeBp, s.month)}</span>
+                <span class="change">{td ? toDateLine("pagaste", td.gastoCents, k.gastoChangeBp) : change(k.gastoChangeBp, s.month)}</span>
               </div>
             </div>
             <SpendHelp />
@@ -81,7 +86,7 @@ export function Gastos() {
               <Explain title="Descontando la inflación">
                 Con la inflación del mes{k.cpi ? ` (${pct(k.cpi.pctBp).replace("+", "")}${k.cpi.kind === "rem" ? ", esperada" : ""})` : ""} consumiste{" "}
                 <strong>{(Math.abs(k.consumoRealChangeBp) / 100).toLocaleString("es-AR", { maximumFractionDigits: 1 })}% {k.consumoRealChangeBp > 0 ? "más" : "menos"}</strong>{" "}
-                que el mes anterior.
+                que {td ? `al ${Number(td.prevDay.slice(8))} de ${long(td.prevDay)}` : "el mes anterior"}.
               </Explain>
             )}
           </section>
@@ -91,7 +96,7 @@ export function Gastos() {
           {t.groups.length === 0 && <p class="muted" style={{ marginTop: 24 }}>Sin gastos este mes.</p>}
 
           <p style={{ marginTop: 18 }}>
-            <a href={`/movimientos?kind=gasto&month=${s.month}`} class="link" style={{ paddingLeft: 0 }}>Todos los gastos de {long(s.month)} →</a>
+            <a href={`/movimientos?kind=gasto&month=${s.month}`} class="link" style={{ display: "inline-flex", alignItems: "center", paddingLeft: 0 }}>Todos los gastos de {long(s.month)} →</a>
           </p>
         </>
       )}

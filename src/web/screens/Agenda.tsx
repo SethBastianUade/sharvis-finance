@@ -452,7 +452,9 @@ function ConfirmSheet({ line, today, accounts, names, onClose, onDone, onSkipped
     // The server deletes a stored row for good unless it belongs to a monthly series.
     const question = r.id !== null && r.seriesKind !== "repeticion"
       ? "¿Omitir? Este pendiente no se repite: se borra y no se puede deshacer."
-      : "¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.";
+      : r.skipFinal
+        ? "¿Omitir? Queda como que no pasó y los meses siguientes siguen igual, pero no se puede deshacer."
+        : "¿Omitir? Queda como que no pasó: no se cuenta como pendiente ni en la proyección.";
     if (!window.confirm(question)) return;
     void run(() => api<{ undo: SkipRef | null }>("/agenda/skip", { method: "POST", body: target }).then((r) => onSkipped(r.undo)));
   }

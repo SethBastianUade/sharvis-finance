@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addMonths } from "../src/shared/dates";
 import { buildInflationRows, monthlyFromAnnualBp, parseBcra, rateFor, realChangeBp } from "../src/shared/inflation";
-import { balances, expandSeries, monthlySummary, projection, statements, statementKey, type AccountRow, type SeriesRow, type SummaryRow } from "../src/shared/summary";
+import { balances, expandSeries, monthlySummary, projection, statements, statementKey, toDateSummary, type AccountRow, type SeriesRow, type SummaryRow } from "../src/shared/summary";
 
 const accounts: AccountRow[] = [
   { id: 1, kind: "banco", bucket: "disponible", currency: "ARS", paysFromAccountId: null },
@@ -187,5 +187,35 @@ describe("inflation", () => {
     expect(realChangeBp(10_220, 10_000, 220)).toBe(0); // spent exactly CPI more → flat in real terms
     expect(realChangeBp(9_000, 10_000, 200)).toBe(-1176);
     expect(realChangeBp(1, 0, 200)).toBeNull();
+  });
+});
+
+describe("toDateSummary", () => {
+  const on = (date: string, o: Partial<SummaryRow> = {}) => row({ date, cashDate: date, ...o });
+
+  it("compares the month up to the day with the previous one up to the same day", () => {
+    const rows = [
+      on("2026-12-10"),
+      on("2026-12-30", { status: "previsto", amountCents: 7000, myShareCents: 7000 }), // future: out of both
+      on("2026-11-23", { amountCents: 500, myShareCents: 500 }),
+      on("2026-11-24", { amountCents: 9000, myShareCents: 9000 }),
+      // Cuotas: consumption by purchase date (whole), payment by each due date.
+      on("2026-12-05", { cashDate: "2027-01-08", amountCents: 300, myShareCents: 300 }),
+      on("2026-10-02", { cashDate: "2026-12-07", amountCents: 40, myShareCents: 40 }),
+    ];
+    expect(toDateSummary(rows, "2026-12-23")).toEqual({
+      day: "2026-12-23", prevDay: "2026-11-23", consumisteCents: 1300, consumistePrevCents: 500, gastoCents: 1040, gastoPrevCents: 500,
+    });
+  });
+
+  it("clamps to the previous month's last day", () => {
+    const t = toDateSummary([on("2026-02-28"), on("2026-03-31")], "2026-03-31");
+    expect([t.prevDay, t.consumistePrevCents, t.consumisteCents]).toEqual(["2026-02-28", 1000, 1000]);
+  });
+
+  it("shifts a concept that applies next month, like the summary does", () => {
+    const next = (date: string) => on(date, { appliesNextMonth: true });
+    const t = toDateSummary([next("2026-11-28"), next("2026-10-28"), next("2026-12-02")], "2026-12-23");
+    expect([t.gastoCents, t.gastoPrevCents, t.consumisteCents]).toEqual([1000, 1000, 1000]);
   });
 });

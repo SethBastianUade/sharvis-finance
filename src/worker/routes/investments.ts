@@ -32,13 +32,13 @@ export async function portfolio(d: Db, userId: number) {
 }
 
 /** Balances with each invertido account as its cash plus its positions' market value (no double counting). */
-export async function withInvested(d: Db, userId: number, accs: { id: number; bucket: string | null }[], bal: Balances): Promise<Balances> {
+export async function withInvested(d: Db, userId: number, accs: { id: number; bucket: string | null }[], bal: Balances): Promise<Balances & { cash?: Record<number, number> }> {
   const ids = accs.filter((a) => a.bucket === "invertido").map((a) => a.id);
   if (!ids.length) return bal;
   const { valued } = await portfolio(d, userId);
   if (!valued.length) return bal;
   const r = investedByAccount(bal.byAccount, ids, valued);
-  return { ...bal, byAccount: { ...bal.byAccount, ...r.total }, byBucket: { ...bal.byBucket, invertido: r.sum } };
+  return { ...bal, byAccount: { ...bal.byAccount, ...r.total }, byBucket: { ...bal.byBucket, invertido: r.sum }, cash: r.cash };
 }
 
 const price = z.number().int().positive().max(Number.MAX_SAFE_INTEGER); // × 1e6
@@ -75,12 +75,18 @@ async function state(d: Db, userId: number) {
     d.select({ id: accounts.id, name: accounts.name, currency: accounts.currency, active: accounts.active }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.bucket, "invertido"))),
   ]);
   const ids = accs.map((a) => a.id);
-  const r = investedByAccount(await movementBalances(d, userId), ids, p.valued);
+  const bal = await movementBalances(d, userId, accs);
+  const r = investedByAccount(bal.byAccount, ids, p.valued);
   const names = new Map(accs.map((a) => [a.id, a.name]));
   const mepE6 = p.mep?.priceE6 ?? null;
   return {
     positions: p.valued.map((v) => ({ ...v, accountName: names.get(v.accountId) ?? "" })).sort((a, b) => a.type.localeCompare(b.type) || a.ticker.localeCompare(b.ticker)),
-    accounts: accs.filter((a) => a.active || p.valued.some((v) => v.accountId === a.id)).map((a) => ({ ...a, cashCents: r.cash[a.id] ?? 0, totalCents: r.total[a.id] ?? 0 })),
+    accounts: accs.filter((a) => a.active || p.valued.some((v) => v.accountId === a.id)).map((a) => ({
+      ...a,
+      // A dollar account's cash is dollars (positions are only paid from peso cash); totalCents stays in pesos.
+      cashCents: (a.currency === "ARS" ? r.cash[a.id] : bal.byAccountForeign[a.id]) ?? 0,
+      totalCents: r.total[a.id] ?? 0,
+    })),
     totalCents: r.sum,
     totalUsdCents: mepE6 ? Math.round((r.sum * PRICE_SCALE) / mepE6) : null,
     mep: p.mep,
@@ -91,14 +97,14 @@ async function state(d: Db, userId: number) {
 }
 
 /** Real balance of each account from its movements up to today (cash date), like balancesAt. */
-async function movementBalances(d: Db, userId: number) {
+async function movementBalances(d: Db, userId: number, accs: { id: number; currency: string }[]) {
   const m = movements;
   const agg = await d
     .select({ kind: m.kind, accountId: m.accountId, toAccountId: m.toAccountId, currency: m.currency, amountCents: sql<number>`sum(${m.amountCents})` })
     .from(m)
     .where(and(eq(m.userId, userId), eq(m.status, "real"), lte(m.cashDate, todayAR())))
     .groupBy(m.kind, m.accountId, m.toAccountId, m.currency);
-  return balances(agg as FlowRow[], []).byAccount;
+  return balances(agg as FlowRow[], accs.map((a) => ({ ...a, kind: "broker", bucket: null, paysFromAccountId: null })));
 }
 
 /** A ticker nobody held at the last refresh has no cached price yet: fetch now, so a new position never shows "sin precio". */

@@ -43,7 +43,12 @@ export function Ajustes({ email, onLogout }: { email: string; onLogout: () => vo
 
   return (
     <main class="screen">
-      <h1>Ajustes</h1>
+      <div class="top">
+        <div>
+          <a href="/cuentas" class="eyebrow">← Cuentas</a>
+          <h1>Ajustes</h1>
+        </div>
+      </div>
       {error && <p class="error" role="alert">{error}</p>}
 
       <div class="panel settings-group">

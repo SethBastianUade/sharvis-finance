@@ -68,11 +68,12 @@ Todo bajo `/api`, JSON en camelCase, errores como `{ "error": "..." }`. Salvo la
 | `GET /me` | Usuario de la sesión |
 | `POST /password` | Cambia la contraseña: `{ currentPassword, newPassword }` (nueva de 12 a 500 caracteres y distinta de la actual). Actual incorrecta: 401 y cuenta como intento fallido (429 con 5 en 15 minutos, igual que el login). Rehashea con sal nueva y borra las otras sesiones del usuario; la actual sigue |
 | `GET`, `POST /accounts` · `PATCH /accounts/:id` | Cuentas y tarjetas (se desactivan, no se borran) |
+| `POST /accounts/:id/balance` | Corrige el saldo: `{ balanceCents }` (con signo, en la moneda de la cuenta) crea un ajuste por la diferencia con fecha de hoy. En una cuenta de inversión es su efectivo, sin las posiciones |
 | `GET /accounts/:id/statements?from=YYYY-MM&count=N` | Próximos resúmenes de una tarjeta: cierre y vencimiento por regla o corregidos (`overridden`) |
 | `PUT`, `DELETE /accounts/:id/statements/:month` | Corrige un resumen con las fechas reales, o lo vuelve a la regla; las cuotas se reacomodan |
 | `GET`, `POST /groups` · `PATCH /groups/:id` | Grupos de conceptos |
 | `GET`, `POST /concepts` · `PATCH /concepts/:id` | Conceptos (gasto, ingreso o reintegro), con `accountIds` (cuentas a las que se restringe; vacío = todas). Reemplazar `accountIds` reemplaza los vínculos; cada cuenta tiene que ser del usuario |
-| `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` |
+| `GET /movements?month=YYYY-MM` | Lista del mes (o `from`/`to`), con filtros `kind`, `status`, `accountId`, `q` (concepto o nota, sin distinguir mayúsculas ni acentos; sin `month`/`from`/`to` busca en todos los meses) y `limit` (1 a 500) |
 | `POST /movements` | Crea un movimiento; con `installments` arma las cuotas y con `repeat` la repetición |
 | `PATCH`, `DELETE /movements/:id?scope=one\|future` | Edita o borra solo ese, o ese y los siguientes de la serie |
 | `GET /summary?month=YYYY-MM[&accountId=]` | Indicadores de Inicio y resumen del mes (Consumiste, Pagás, Ingresos, grupos); con `accountId`, solo los movimientos de esa cuenta. `started` es falso hasta el primer gasto o ingreso: mientras tanto Inicio muestra "Empezá en 3 pasos" (cuentas con su saldo de hoy como ajuste, tarjeta opcional, primer movimiento), que se puede saltar |
@@ -123,7 +124,7 @@ Diario porque el INDEC publica a mitad de mes y el REM sale los primeros días: 
 - uno de un mes futuro se divide por la inflación esperada desde el actual hasta su mes;
 - la tasa de cada mes es la misma que en el ajuste: carga manual > IPC real > REM. Un mes sin dato cuenta 0% y se marca "sin dato".
 
-Los totales convertidos llevan "en pesos de hoy". A diferencia de "Ajustar por inflación", que cambia los montos nominales proyectados de los recurrentes, esto solo cambia la vista. Los porcentajes contra el mes anterior siguen en nominal.
+Los totales convertidos llevan "en pesos de hoy". A diferencia de "Ajustar por inflación", que cambia los montos nominales proyectados de los recurrentes, esto solo cambia la vista. Los porcentajes contra el mes anterior siguen en nominal; en el mes en curso comparan hasta el mismo día.
 
 Si la API falla, quedan los datos anteriores y el error se muestra en Ajustes → Inflación. Ahí también está "Actualizar ahora" y se puede cargar un mes a mano. Un valor cargado a mano nunca lo pisa la actualización automática; si lo quitás, vuelve el publicado.
 
@@ -296,7 +297,7 @@ Frente a un jar de Spring Boot en una VM: no hay que guardar el jar anterior ni 
   - El resumen mensual (Inicio) sigue a la planilla para ingresos, "Pagás" y el resultado: cada movimiento cuenta en el mes de su `cash_date`, así que las compras con tarjeta caen en el mes en que vence el resumen.
   - Los conceptos marcados "cuenta el mes siguiente" (el sueldo cobrado a fin de mes) se corren un mes: el sueldo de noviembre aparece en el resumen de diciembre, que es el mes que paga.
   - Los saldos (Disponible, Invertido, Prestado) no se corren: usan la fecha real.
-  - Los gastos del mes son dos números con una sola definición (`monthlySummary`), iguales en Inicio, Gastos, Movimientos y el detalle de cada cuenta:
+  - Los gastos del mes son dos números con una sola definición (`monthlySummary`), iguales en Inicio, Gastos, Movimientos y el detalle de cada tarjeta:
     - **Consumiste**: los gastos por fecha de compra (`date`). Una compra en cuotas cuenta entera el mes en que se hizo. Los grupos de Gastos y de Inicio siguen este número.
     - **Pagás**: los gastos por mes de `cash_date`; cada cuota cuenta el mes en que vence su resumen.
     - Los dos cuentan solo "mi parte", incluyen lo hecho y lo previsto (también las ocurrencias virtuales de los gastos mensuales) y dejan afuera transferencias (los pagos de resúmenes también, así una cuota no se cuenta dos veces), ajustes y reintegros, que se muestran aparte.

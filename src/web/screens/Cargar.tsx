@@ -2,13 +2,17 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { installmentDue } from "../../shared/cards";
 import { arsFromUsd } from "../../shared/fx";
 import { addDays, addMonth } from "../../shared/dates";
-import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../../shared/entry";
+import { conceptsForAccount, defaultStatus, installmentPreview, lastRow, nameClash, shareForEdit, topAccounts, topConcepts, type RecentRow } from "../../shared/entry";
 import { formatMoney, parseMoney, shareCents } from "../../shared/money";
+import { fold } from "../../shared/text";
 import { onAmountInput } from "../amountInput";
-import { api, errText, type Account, type Concept, type FxRate, type Movement, type Statement } from "../api";
+import { api, errText, type Account, type Concept, type FxRate, type Group, type Movement, type Statement } from "../api";
+import { Icon, Tile } from "../components/Icon";
 import { InvestmentBuy } from "../components/InvestmentBuy";
+import { NewConcept } from "../components/NewConcept";
 import { SaveBar } from "../components/SaveBar";
 import { Sheet } from "../components/Sheet";
+import { movementIcon } from "../icons";
 import { enterKey } from "../keyboard";
 import { flash, inAppHistory, navigate } from "../router";
 import { Loading, Sk } from "../components/Skeleton";
@@ -60,15 +64,20 @@ export function Cargar({ editId }: { editId: number | null }) {
   const [months, setMonths] = useState(3);
   const [scope, setScope] = useState<"one" | "future">("one");
   const [more, setMore] = useState(!!e?.note);
-  const [picking, setPicking] = useState<"" | "concepto" | "cuenta" | "hacia">("");
+  const [picking, setPicking] = useState<"" | "concepto" | "nuevo" | "nuevo-lista" | "cuenta" | "hacia">(""); // "nuevo-lista": the creator opened from the list
   const [query, setQuery] = useState("");
   const [conceptsReady, setConceptsReady] = useState(false);
   const [accountsReady, setAccountsReady] = useState(false);
+  const [groups, setGroups] = useState<Group[] | null>(null); // null: not loaded, or /groups failed
+  const [groupsReady, setGroupsReady] = useState(false);
   const [plainGasto, setPlainGasto] = useState(false); // on an Invertido account: a fee or tax instead of a buy
   const amountRef = useRef<HTMLInputElement>(null);
   const typed = useRef(false); // closing then asks before discarding
 
+  const loadGroups = () => void api<Group[]>("/groups").then((g) => (setGroups(g), setGroupsReady(true)), () => setGroupsReady(true));
+
   useEffect(() => {
+    loadGroups();
     api<Account[]>("/accounts").then((a) => (setAccounts(a), setAccountsReady(true)), (x) => setError(errText(x)));
     api<Concept[]>("/concepts").then((c) => (setConcepts(c), setConceptsReady(true)), (x) => setError(errText(x)));
     if (!e) {
@@ -97,7 +106,7 @@ export function Cargar({ editId }: { editId: number | null }) {
   }, [stmtKey]);
 
   // Account and concepts render only once everything that picks the defaults is in, so nothing jumps after first paint.
-  const loaded = accountsReady && conceptsReady && recent !== null;
+  const loaded = accountsReady && conceptsReady && groupsReady && recent !== null;
   const [prefilled, setPrefilled] = useState(!!e);
   const ready = loaded && prefilled;
   useEffect(() => {
@@ -319,7 +328,15 @@ export function Cargar({ editId }: { editId: number | null }) {
   ].filter(Boolean);
   const amountCls = kind === "ingreso" ? "pos" : "";
   const cur = account?.currency ?? "ARS";
-  const filtered = conceptOpts.filter((c) => c.name.toLowerCase().includes(query.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const filtered = conceptOpts.filter((c) => fold(c.name).includes(fold(query))).sort((a, b) => a.name.localeCompare(b.name, "es"));
+  const clash = nameClash(query, concepts, conceptOpts, conceptKindsOf(kind));
+  const iconOf = (c: Concept) => movementIcon({ kind: c.kind === "gasto" ? "gasto" : "ingreso", conceptName: c.name, groupName: groups?.find((g) => g.id === c.groupId)?.name });
+  function pickConcept(id: number) {
+    setConceptId(String(id));
+    setPicking("");
+    // after the sheet has handed focus back to its opener, which may be gone by now
+    requestAnimationFrame(() => document.getElementById("concepto")?.focus({ preventScroll: true }));
+  }
 
   function close() {
     if (typed.current && !window.confirm("¿Descartar lo que escribiste?")) return;
@@ -445,13 +462,18 @@ export function Cargar({ editId }: { editId: number | null }) {
               <div id="concepto" class="chips wrap" role="group" aria-labelledby="concepto-l" tabIndex={-1} {...invalid("concepto")}>
                 {!ready && !error && <Loading>{[0, 1, 2, 3].map((i) => <span key={i} class="chip sk-chip"><Sk w="100%" /></span>)}</Loading>}
                 {ready && chipConcepts.map((c) => (
-                  <button type="button" class="chip" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => setConceptId(String(c.id))}>{conceptLabel(c)}</button>
+                  <button type="button" class="chip concept" key={c.id} aria-pressed={String(c.id) === conceptId} onClick={() => setConceptId(String(c.id))}>
+                    <Icon name={iconOf(c)} size={18} />
+                    <span>{conceptLabel(c)}</span>
+                  </button>
                 ))}
-                {ready && conceptOpts.length > chipConcepts.length && (
+                {ready && (conceptOpts.length > chipConcepts.length ? (
                   <button type="button" class="chip more" onClick={() => (setQuery(""), setPicking("concepto"))}>Ver todos</button>
-                )}
+                ) : (
+                  <button type="button" class="chip more" onClick={() => (setQuery(""), setPicking("nuevo"))}>Nuevo</button>
+                ))}
               </div>
-              {conceptOpts.length === 0 && concepts.length > 0 && <span class="muted">No hay conceptos de este tipo. Crealos en Ajustes.</span>}
+              {ready && conceptOpts.length === 0 && <span class="muted">Todavía no hay conceptos para elegir. Tocá «Nuevo» para crear uno.</span>}
               {errOf("concepto")}
             </div>
           ) : null}
@@ -574,21 +596,56 @@ export function Cargar({ editId }: { editId: number | null }) {
         </Sheet>
       )}
 
-      {picking === "concepto" && (
-        <Sheet title="Concepto" onClose={() => setPicking("")}>
-          <label class="field">
-            <span class="sr-only">Buscar concepto</span>
-            <input class="input" type="search" placeholder="Buscar" value={query} onInput={(x) => setQuery(x.currentTarget.value)} {...enterKey()} />
-          </label>
-          <ul class="pick">
-            {filtered.map((c) => (
-              <li key={c.id}>
-                <button type="button" aria-pressed={String(c.id) === conceptId} onClick={() => (setConceptId(String(c.id)), setPicking(""))}>{conceptLabel(c)}</button>
-              </li>
-            ))}
-            {filtered.length === 0 && <li class="muted">Sin resultados.</li>}
-          </ul>
-          <button type="button" class="btn secondary block" onClick={() => setPicking("")}>Cerrar</button>
+      {(picking === "concepto" || picking === "nuevo" || picking === "nuevo-lista") && (
+        // one sheet for the list and the creator: never two stacked dialogs
+        <Sheet title={picking === "concepto" ? "Concepto" : "Nuevo concepto"} onClose={() => setPicking("")}>
+          {picking === "concepto" ? (
+            <>
+              <label class="field">
+                <span class="sr-only">Buscar concepto</span>
+                <input id="buscar-concepto" class="input" type="search" placeholder="Buscar" value={query} onInput={(x) => setQuery(x.currentTarget.value)} {...enterKey()} />
+              </label>
+              <ul class="pick">
+                {filtered.map((c) => (
+                  <li key={c.id}>
+                    <button type="button" class="concept" aria-pressed={String(c.id) === conceptId} onClick={() => pickConcept(c.id)}>
+                      <Tile name={iconOf(c)} />
+                      <span>{conceptLabel(c)}</span>
+                    </button>
+                  </li>
+                ))}
+                {filtered.length === 0 && <li class="muted">Sin resultados.</li>}
+              </ul>
+              {!clash ? (
+                <button type="button" id="crear-concepto" class="btn block create" onClick={() => setPicking("nuevo-lista")}>
+                  {query.trim() ? `Crear «${query.trim()}»` : "Nuevo concepto"}
+                </button>
+              ) : (
+                "message" in clash && <p class="muted" role="status">{clash.message}</p>
+              )}
+              <button type="button" class="btn secondary block create" onClick={() => setPicking("")}>Cerrar</button>
+            </>
+          ) : (
+            <NewConcept
+              initialName={query.trim().slice(0, 80)}
+              kinds={conceptKindsOf(kind) as Concept["kind"][]}
+              concepts={concepts}
+              offered={conceptOpts}
+              groups={groups}
+              account={account}
+              reloadGroups={loadGroups}
+              onGroup={(g) => setGroups((gs) => [...(gs ?? []), g])}
+              onCreated={(c) => setConcepts((cs) => [...cs, c].sort((a, b) => a.name.localeCompare(b.name, "es")))}
+              onPick={pickConcept}
+              onBack={(name) => {
+                if (picking === "nuevo") return setPicking("");
+                setQuery(name);
+                setPicking("concepto");
+                requestAnimationFrame(() => (document.getElementById("crear-concepto") ?? document.getElementById("buscar-concepto"))?.focus({ preventScroll: true }));
+              }}
+              confirmBack={picking === "nuevo"}
+            />
+          )}
         </Sheet>
       )}
     </main>

@@ -24,12 +24,13 @@ export function Loading({ children }: { children: ComponentChildren }) {
 const WIDTHS = ["58%", "44%", "66%", "50%", "38%", "62%"];
 
 /** Rows of a `.list`: title and subtitle on the left, an amount on the right. */
-export function SkList({ n = 4, style, variant }: { n?: number; style?: Record<string, string | number>; variant?: "panel" | "sublist" }) {
+export function SkList({ n = 4, style, variant, tile }: { tile?: boolean; n?: number; style?: Record<string, string | number>; variant?: "panel" | "sublist" }) {
   return (
     <ul class={variant ? `list ${variant}` : "list"} style={style}>
       {Array.from({ length: n }, (_, i) => (
         <li key={i}>
           <div class="item">
+            {tile && <span class="tile sk" />}
             <span class="grow">
               <span class="title" style={{ display: "block" }}><Sk w={WIDTHS[i % WIDTHS.length]} /></span>
               <span class="sub"><Sk w="32%" /></span>
@@ -69,12 +70,12 @@ export const SkBars = ({ n = 3 }: { n?: number }) => (
 );
 
 /** Days of a list grouped by date, as in Movimientos and Agenda. */
-export const SkDays = ({ days = 2, rows = 3 }: { days?: number; rows?: number }) => (
+export const SkDays = ({ days = 2, rows = 3, tile }: { days?: number; rows?: number; tile?: boolean }) => (
   <>
     {Array.from({ length: days }, (_, i) => (
       <section class="day" key={i}>
         <h2><Sk w="28%" /></h2>
-        <SkList n={rows} />
+        <SkList n={rows} tile={tile} />
       </section>
     ))}
   </>
